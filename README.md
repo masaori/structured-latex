@@ -176,6 +176,21 @@ pnpm install   # 初回のみ（Node 22.18 以降が必要）
 npm run check  # ER 定義の鮮度 → 生成物の鮮度 → 型検査 → 依存方向 → 単体テスト → 負テスト
 ```
 
+Actions（`.github/workflows/check.yml`）が、main への push と pull request で同じ `npm run check` を回す。
+
+## 利用者がこのシステムを読む形
+
+利用者（論文を持つリポジトリ。`masaori/math` など）は、このリポジトリを git の submodule として取り込み、
+**コミットを固定して読む。** 論文は submodule の置き場をパスで指す（`tsconfig.base.json` の継承、
+`codegen/structured-text-index/cli.ts` の起動、`domain-model/` と `renderers/` の import）。
+
+npm のパッケージとしては配らない。システムは TypeScript のソースを Node の型の除去で直に実行しており、
+Node は `node_modules` の下の `.ts` の型を除去しない（`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`）。
+
+main へ入れた変更が利用者に効くのは、利用者が submodule の固定先をそのコミットへ進めたときである。
+入力言語・生成器・`tsconfig.base.json`・`renderers/` を変えると利用者の論文が落ちうるので、
+固定先を進める側は、利用者の論文の検査も通ることを確かめてから進める。
+
 ## ローカライズ
 
 ローカライズは出力器の都合ではなく、文書集約の第一級概念である。**1 本の文書は言語中立な
