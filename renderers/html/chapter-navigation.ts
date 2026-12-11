@@ -1,3 +1,5 @@
+import { DEFAULT_UI_TEXT, escapeUiText, type DefaultUiText } from './ui-text.ts'
+
 export type ChapterEntry = {
   level: number
   id: string
@@ -23,21 +25,21 @@ export const buildChapterTree = (entries: readonly ChapterEntry[]): ChapterNode[
   return roots
 }
 
-const entryLabel = (entry: ChapterEntry): string =>
-  `${entry.number === '' ? '' : `${entry.number}　`}${entry.title}`
+const entryLabel = (entry: ChapterEntry, text: DefaultUiText): string =>
+  `${entry.number === '' ? '' : `${entry.number}${text.numberTitleSeparator}`}${entry.title}`
 
-const renderTree = (nodes: readonly ChapterNode[]): string => {
+const renderTree = (nodes: readonly ChapterNode[], text: DefaultUiText): string => {
   const items = nodes.map((node) => {
-    const children = node.children.length === 0 ? '' : renderTree(node.children)
+    const children = node.children.length === 0 ? '' : renderTree(node.children, text)
     return (
       `<li><a class="chapter-link" data-target="${node.id}" href="#${node.id}">` +
-      `${entryLabel(node)}</a>${children}</li>`
+      `${entryLabel(node, text)}</a>${children}</li>`
     )
   }).join('')
   return `<ul>${items}</ul>`
 }
 
-// モバイルの目次パネルはページに 1 つだけ置く。ハンバーガーの aria-controls から引くので id を固定する。
+// There is only one mobile contents panel per page. The hamburger's aria-controls refers to it, so its id is fixed.
 const MOBILE_MENU_ID = 'chapter-navigation-menu'
 
 export type ChapterNavigation = {
@@ -45,23 +47,32 @@ export type ChapterNavigation = {
   mobileHtml: string
 }
 
-export const renderChapterNavigation = (entries: readonly ChapterEntry[]): ChapterNavigation => {
+/** `text` is the set of reader-facing strings in the document's language (`DEFAULT_UI_TEXT` in `ui-text.ts`). */
+export const renderChapterNavigation = (
+  entries: readonly ChapterEntry[],
+  text: DefaultUiText = DEFAULT_UI_TEXT.en,
+): ChapterNavigation => {
   const roots = buildChapterTree(entries)
   if (roots.length === 0) return { desktopHtml: '', mobileHtml: '' }
 
+  const contents = escapeUiText(text.contents)
+  const chapterContents = escapeUiText(text.chapterContents)
+  const openContents = escapeUiText(text.openContents)
   const desktopHtml =
-    `<aside class="chapter-navigation chapter-navigation--desktop" aria-label="章の目次">` +
-    `<div class="chapter-navigation__title">目次</div>${renderTree(roots)}</aside>`
+    `<aside class="chapter-navigation chapter-navigation--desktop" aria-label="${chapterContents}">` +
+    `<div class="chapter-navigation__title">${contents}</div>${renderTree(roots, text)}</aside>`
+  // The script swaps the toggle's accessible name between the two data-label-* values.
   const mobileHtml =
-    `<nav class="chapter-navigation chapter-navigation--mobile" aria-label="章の目次">` +
+    `<nav class="chapter-navigation chapter-navigation--mobile" aria-label="${chapterContents}">` +
     `<div class="chapter-navigation__bar">` +
     `<button type="button" class="chapter-navigation__toggle" aria-expanded="false"` +
-    ` aria-controls="${MOBILE_MENU_ID}" aria-label="目次を開く">` +
+    ` aria-controls="${MOBILE_MENU_ID}" aria-label="${openContents}"` +
+    ` data-label-open="${openContents}" data-label-close="${escapeUiText(text.closeContents)}">` +
     `<span class="chapter-navigation__burger" aria-hidden="true"></span>` +
-    `<span class="chapter-navigation__toggle-text">目次</span></button>` +
+    `<span class="chapter-navigation__toggle-text">${contents}</span></button>` +
     `<span class="chapter-navigation__current" data-chapter-current></span>` +
     `</div>` +
-    `<div class="chapter-navigation__menu" id="${MOBILE_MENU_ID}" hidden>${renderTree(roots)}</div>` +
+    `<div class="chapter-navigation__menu" id="${MOBILE_MENU_ID}" hidden>${renderTree(roots, text)}</div>` +
     `</nav>`
 
   return { desktopHtml, mobileHtml }
@@ -142,7 +153,7 @@ export const CHAPTER_NAVIGATION_SCRIPT = String.raw`
     if (toggle === null || menu === null) return;
     menu.hidden = !open;
     toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-    toggle.setAttribute('aria-label', open ? '目次を閉じる' : '目次を開く');
+    toggle.setAttribute('aria-label', open ? toggle.dataset.labelClose : toggle.dataset.labelOpen);
     if (!open) return;
     var activeItem = menu.querySelector('.is-active');
     if (activeItem !== null) activeItem.scrollIntoView({ block: 'center' });
@@ -151,7 +162,7 @@ export const CHAPTER_NAVIGATION_SCRIPT = String.raw`
 
   if (toggle !== null && menu !== null) {
     toggle.addEventListener('click', function () { setMenuOpen(!isMenuOpen()); });
-    // 目次から章を選んだら閉じる。開いたまま残ると本文が読めない。
+    // Close after a chapter is chosen from the contents. If it stayed open, the body text could not be read.
     menu.addEventListener('click', function (event) {
       if (event.target.closest('.chapter-link') !== null) setMenuOpen(false);
     });
@@ -160,7 +171,7 @@ export const CHAPTER_NAVIGATION_SCRIPT = String.raw`
       setMenuOpen(false);
       toggle.focus();
     });
-    // 外側の操作で閉じる。キーボードで目次の外へ移ったときも閉じる。
+    // Close on interaction outside. Also close when keyboard focus moves outside the contents.
     document.addEventListener('pointerdown', function (event) {
       if (!isMenuOpen() || mobileNav.contains(event.target)) return;
       setMenuOpen(false);
@@ -190,7 +201,7 @@ export const CHAPTER_NAVIGATION_SCRIPT = String.raw`
       else link.removeAttribute('aria-current');
     });
     if (currentLabel !== null) {
-      // 目次を閉じている間も、いまどこを読んでいるかがバーに残る。
+      // Even while the contents are closed, the bar keeps showing where the reader currently is.
       var activeLink = links.find(function (link) { return link.dataset.target === activeTarget; });
       currentLabel.textContent = activeLink === undefined ? '' : activeLink.textContent;
     }

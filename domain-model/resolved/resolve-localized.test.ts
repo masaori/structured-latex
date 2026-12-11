@@ -16,20 +16,20 @@ import type { RevisionSnapshot } from './resolve.ts'
 const options = { numbering: DEFAULT_NUMBERING_POLICY, audience: 'working' as const }
 
 const sourceBlocks: readonly Block[] = [
-  { id: 'heading', kind: 'heading', level: 1, labels: ['sec:intro'], title: { text: '導入' } },
+  { id: 'heading', kind: 'heading', level: 1, labels: ['sec:intro'], title: { text: 'Introduction' } },
   {
     id: 'claim',
     kind: 'claim',
     labels: ['claim:main'],
-    title: { text: '主張' },
+    title: { text: 'Claim' },
     statement: [
       paragraph([
-        text('数式'),
+        text('The formula'),
         math('x^2'),
         { type: 'ref', target: 'claim:main' },
         cite(['Reference2026']),
-        image('figure:overview', '概要図'),
-        text('を使う'),
+        image('figure:overview', 'Overview diagram'),
+        text('is used'),
       ]),
     ],
   },
@@ -42,7 +42,7 @@ const translatedBlocks: readonly Block[] = [
     kind: 'claim',
     labels: ['claim:main'],
     title: { text: 'Claim' },
-    // 文言だけの段落を list へ分けても、数式を含む paragraph の骨格は同じなので許可する。
+    // Splitting a wording-only paragraph off into a list is allowed, since the skeleton of the paragraph containing math is the same.
     statement: [
       paragraph([
         text('We use'),
@@ -71,7 +71,7 @@ const localized = (): LocalizedRevisionSnapshot => ({
           {
             key: '001',
             blocks: sourceBlocks,
-            notes: [{ id: 'note', targets: ['claim:main'], title: { text: '補足' }, body: [text('補足本文')] }],
+            notes: [{ id: 'note', targets: ['claim:main'], title: { text: 'Supplement' }, body: [text('Supplement body')] }],
           },
         ],
       },
@@ -97,7 +97,7 @@ const localized = (): LocalizedRevisionSnapshot => ({
   ],
 })
 
-test('既存の単一 RevisionSnapshot は ja 原文だけのローカライズ版へ可逆に適応できる', () => {
+test('an existing single RevisionSnapshot can be reversibly adapted into a localized revision with only the ja source text', () => {
   const revision: RevisionSnapshot = {
     documentId: 'legacy',
     revision: 1,
@@ -114,7 +114,7 @@ test('既存の単一 RevisionSnapshot は ja 原文だけのローカライズ�
   assert.deepEqual(result.data.availableLocales, ['ja'])
 })
 
-test('英訳は原文と同じ構造なら、題名・本文・純テキストの段落形を変えても解決できる', () => {
+test('an English translation with the same structure as the source text resolves even if titles, body, and the paragraph shape of plain text change', () => {
   const result = resolveLocalized(localized(), 'en', options)
   assert.equal(result.success, true)
   if (!result.success) return
@@ -126,7 +126,7 @@ test('英訳は原文と同じ構造なら、題名・本文・純テキスト�
   assert.equal(result.data.blocks[0]?.kind === 'heading' && result.data.blocks[0].title.tex, '\\text{Introduction}')
 })
 
-test('翻訳版は原文と独立した版番号を持ち、翻訳元の版番号で対応を明示する', () => {
+test('a translation has a revision number independent of the source text, and states the correspondence with the translated-from revision number', () => {
   const value = localized()
   const independentlyVersioned: LocalizedRevisionSnapshot = {
     ...value,
@@ -155,7 +155,7 @@ test('翻訳版は原文と独立した版番号を持ち、翻訳元の版番�
   )
 })
 
-test('翻訳元は連鎖してよいが、原文へ到達しなければならない', () => {
+test('translated-from locales may chain, but must reach the source text', () => {
   const value = localized()
   const english = value.localizations[1]
   if (english === undefined) throw new Error('fixture is incomplete')
@@ -185,7 +185,7 @@ test('翻訳元は連鎖してよいが、原文へ到達しなければなら�
   )
 })
 
-test('原文不在、重複 locale、不正な翻訳元は集約不変条件違反として検出する', () => {
+test('a missing source text, duplicate locales, and invalid translated-from locales are detected as aggregate invariant violations', () => {
   const invalid: LocalizedRevisionSnapshot = {
     ...localized(),
     sourceLocale: 'fr',
@@ -210,19 +210,19 @@ test('原文不在、重複 locale、不正な翻訳元は集約不変条件違�
   )
 })
 
-test('数式・参照先・引用先・画像資産の共有骨格が変われば構造ドリフトになる', () => {
+test('a change in the shared skeleton of math, reference targets, citation targets, or image assets is structural drift', () => {
   const value = localized()
   const drifts: readonly [string, (nodes: Array<Record<string, unknown>>) => void][] = [
-    ['数式', (nodes) => {
+    ['math', (nodes) => {
       nodes[1]!.tex = 'y^2'
     }],
-    ['参照先', (nodes) => {
+    ['reference target', (nodes) => {
       nodes[2]!.target = 'sec:intro'
     }],
-    ['引用キー', (nodes) => {
+    ['citation key', (nodes) => {
       nodes[3]!.keys = ['Other2026']
     }],
-    ['画像資産', (nodes) => {
+    ['image asset', (nodes) => {
       nodes[4]!.assetKey = 'figure:other'
     }],
   ]
@@ -244,7 +244,7 @@ test('数式・参照先・引用先・画像資産の共有骨格が変われ�
   }
 })
 
-test('要求された locale が無ければ原文へフォールバックせず missing_translation にする', () => {
+test('if the requested locale is missing, it does not fall back to the source text but returns missing_translation', () => {
   const value = localized()
   const sourceOnly: LocalizedRevisionSnapshot = { ...value, localizations: [value.localizations[0]!] }
   assert.deepEqual(resolveLocalized(sourceOnly, 'en', options), {
@@ -257,7 +257,7 @@ test('要求された locale が無ければ原文へフォールバックせず
   })
 })
 
-test('解決入口の要求 locale は BCP 47 でなければ missing_translation ではなく入力エラーになる', () => {
+test('if the locale requested at the resolution entry point is not BCP 47, it is an input error rather than missing_translation', () => {
   const expected = { success: false, error: { code: 'localization_validation_error' } }
   const strict = resolveLocalized(localized(), 'english', options)
   const tolerant = resolveLocalizedTolerantly(localized(), 'english', options)
@@ -267,7 +267,7 @@ test('解決入口の要求 locale は BCP 47 でなければ missing_translatio
   assert.equal(tolerant.success === false && tolerant.error.code, expected.error.code)
 })
 
-test('外部 JSON は BCP 47 でない locale と各 locale の壊れた TitleContent を Result で拒否する', () => {
+test('external JSON with a non-BCP 47 locale or a broken TitleContent in some locale is rejected with a Result', () => {
   const invalidLocale = validateLocalizedRevisionSnapshot({ ...localized(), sourceLocale: 'ja--JP' })
   assert.equal(invalidLocale.success, false)
   assert.equal(invalidLocale.success === false && invalidLocale.error.code, 'localization_validation_error')
@@ -308,12 +308,12 @@ test('外部 JSON は BCP 47 でない locale と各 locale の壊れた TitleCo
   assert.equal(invalidTitle.success === false && invalidTitle.error.code, 'localization_validation_error')
 })
 
-test('寛容なローカライズ解決は、選択 locale 内の未解決参照を diagnostics として残す', () => {
+test('tolerant localized resolution keeps unresolved references within the selected locale as diagnostics', () => {
   const value = localized()
   const broken: LocalizedRevisionSnapshot = {
     ...value,
-    // 原文と翻訳の双方で同じ未解決参照を持たせる。ローカライズ構造は正しいまま、
-    // 通常の文書解決だけが壊れている状態になる。
+    // Give both the source text and the translation the same unresolved reference. The localization structure stays correct,
+    // and only ordinary document resolution is broken.
     localizations: value.localizations.map((entry) => ({
       ...entry,
       revision: {

@@ -1,90 +1,90 @@
-# 決着した論点（採らなかった案とその帰結）
+# Settled open questions (the options not taken and their consequences)
 
-[domain-model.md](../domain-model.md) §13 の一覧は「何に決まったか」だけを載せている。
-このノートは**採らなかった案とその帰結**を残す。同じ論点が再燃したときに、
-一次情報からもう一度たどり直さずに済むようにするため。
+The list in [domain-model.md](../domain-model.md) §13 records only "what was decided".
+This note records **the options not taken and their consequences**, so that when the same question comes up again,
+it does not have to be traced back through the primary sources from scratch.
 
-確定日: M2 着手時（依頼者の判断）。
+Settled: at the start of M2 (the maintainer's decision).
 
 ---
 
-## 論点 A: 書籍形式のコラムの出どころ → **A-3**
+## Open question A: where the columns of the book format come from → **A-3**
 
-書籍形式は「段組やコラムを差し挟んだ読み物」（`README.md`）である。そのコラムの中身をどこから持つか。
-`notes/` を使うのは自明に見えるが、**I5（ノートは出版物に載らない）と正面から衝突する**。
+The book format is "a reading text interspersed with multi-column layouts and columns" (`README.md`). Where should the content of those columns come from?
+Using `notes/` looks obvious, but it **directly conflicts with I5 (notes do not appear in the publication)**.
 
-| 選択肢 | 帰結 |
+| Option | Consequence |
 |---|---|
-| A-1: コラムを新しいブロック種別として正本に追加し、対象出力を宣言する | 正本が出力形式を知ることになり §7.1 が崩れる。§7.4 の判定 4（例外扱い）に該当し、追加のたびに全ターゲットの出力器が対応を迫られる |
-| A-2: `notes/` を書籍形式でだけ本文へ昇格させる | I5 が「PDF/LaTeX では載らないが書籍では載る」という条件付きになる。ノートの書き方の基準（「正しさに必要ならそれは注記ではない」）が揺らぎ、著者が判断できなくなる |
-| **A-3（採用）**: 書籍を「本体文書 + 解説文書」の 2 文書の合成として扱い、合成規則をレイアウトが持つ | I5 も §7.1 も保たれる。解説文書はそれ自体が構造化テキストなので、同じ検査（I1–I3）を受けられる。代わりに「文書の合成」という概念がモデルに増える |
+| A-1: Add the column to the source of truth as a new block kind and declare its target output | The source of truth would know about output formats, which breaks §7.1. It falls under criterion 4 of §7.4 (treated as an exception), and every addition would force the renderers of all targets to support it |
+| A-2: Promote `notes/` into the body only in the book format | I5 becomes conditional: "not shown in PDF/LaTeX but shown in the book". The criterion for writing notes ("if it is needed for correctness, it is not a note") becomes shaky, and authors can no longer decide |
+| **A-3 (adopted)**: Treat the book as a composition of two documents, "main document + commentary document", with the layout owning the composition rule | Both I5 and §7.1 are preserved. The commentary document is itself structured text, so it can undergo the same checks (I1–I3). In exchange, the concept of "document composition" is added to the model |
 
-採用理由: I5 と §7.1 という既に一次情報で確定している 2 つの原則を、いずれも壊さない唯一の案。
+Reason for adoption: it is the only option that breaks neither of two principles already settled by primary sources, I5 and §7.1.
 
-M2 での現れ方: `resolve` の `anchorPrefix`。ブロック id は文書内でしか一意でないので、
-合成する側が文書ごとに異なる前置を与えないとアンカーが衝突する。
+How it shows up in M2: `anchorPrefix` of `resolve`. Block ids are unique only within a document, so
+unless the composing side gives each document a different prefix, the anchors collide.
 
 ---
 
-## 論点 B: Web テーマにおけるコンポーネント差し替えの許容範囲 → **B-2**
+## Open question B: how far component replacement is allowed in Web themes → **B-2**
 
-| 選択肢 | 帰結 |
+| Option | Consequence |
 |---|---|
-| B-1: 宣言的設定のみ（差し替えを一切許さない） | エントロピー最小。ただし Web 固有の対話性（折りたたみ・ホバー展開）を利用者が足せず、要求のたびにレンダラー本体を直すことになる。「レンダラー本体を書き換えなくてよい」（`README.md`）に反しうる |
-| **B-2（採用）**: 閉じた役割ユニオンに限って型付きコンポーネントを許す | 差し替え可能な箇所が型で列挙され、Props が解決済み文書の型で固定される。テーマが正本に触れられないことは型で保証される |
-| B-3: 任意のレンダリング関数を許す | 表現力は最大だが、テーマが何をするか型で予測できない。エントロピー最小化と型安全絶対条件の両方に反する |
+| B-1: Declarative settings only (no replacement at all) | Minimal entropy. However, consumers cannot add Web-specific interactivity (collapsing, expand on hover), and the renderer itself has to be modified for every request. This can contradict "the renderer itself does not have to be rewritten" (`README.md`) |
+| **B-2 (adopted)**: Allow typed components only for a closed union of roles | The replaceable points are enumerated by type, and Props are fixed to the types of the resolved document. That a theme cannot touch the source of truth is guaranteed by types |
+| B-3: Allow arbitrary rendering functions | Maximal expressiveness, but what a theme does cannot be predicted from types. It violates both entropy minimization and the absolute requirement of type safety |
 
-採用理由: 「レンダラー本体を書き換えなくてよい」を満たす**最小の**開き方であること。
+Reason for adoption: it is the **minimal** opening that satisfies "the renderer itself does not have to be rewritten".
 
 ---
 
-## 論点 C: 公開サイトの公開範囲 → **C-2**
+## Open question C: the visibility scope of the live site → **C-2**
 
-| 選択肢 | 帰結 |
+| Option | Consequence |
 |---|---|
-| C-1: 完全公開 | 実装が最小。未完成原稿が公開される |
-| **C-2（採用）**: 文書ごとに公開／限定を選べる。限定時は招待された閲覧者のみ | `Document` に可視性の属性が増え、`read` policy が OR になる。招待という関係が 1 つ増える |
-| C-3: 常に限定公開 | 「Web で公開できるサイト」という要件を満たさなくなる |
+| C-1: Fully public | Minimal implementation. Unfinished manuscripts become public |
+| **C-2 (adopted)**: Public / restricted can be chosen per document. When restricted, only invited viewers | `Document` gains a visibility attribute, and the `read` policy becomes an OR. One more relationship, invitation, is added |
+| C-3: Always restricted | No longer satisfies the requirement "a site that can be published on the Web" |
 
-採用理由: 要件が「Web 公開」と「執筆中のリアルタイム共有」の両方を挙げており、片方だけを選ぶと他方が満たせない。
+Reason for adoption: the requirements list both "publishing on the Web" and "sharing in real time while writing", and choosing only one of them leaves the other unsatisfied.
 
-副作用として、`DocumentInvitation` は owner subject への FK パスが 2 本になる。
-認可戦略 §4.2 の「パスが一意でなければエラー」に該当するので、policy 側で経路を明示する
-（domain-model.md §12）。
+As a side effect, `DocumentInvitation` has two FK paths to the owner subject.
+This falls under "if the path is not unique, it is an error" in the authorization strategy §4.2, so the policy states the path explicitly
+(domain-model.md §12).
 
 ---
 
-## 論点 D: 数式方言の縛り方 → **D-1**
+## Open question D: how to constrain the math dialect → **D-1**
 
-| 選択肢 | 帰結 |
+| Option | Consequence |
 |---|---|
-| **D-1（採用）**: 共通部分集合を機械検査し、外れたら生成を落とす | 「黙って消える」が起きない。著者は書ける記法が制限される |
-| D-2: LaTeX を正とし、Web 側は描画できないものを画像化等で劣化させる | 著者の自由度は上がる。Web の数式が部分的に画像になり、検索・選択・拡大の対象から外れる |
+| **D-1 (adopted)**: Mechanically check the common subset, and fail generation if anything falls outside it | "Silently disappearing" does not happen. Authors are restricted in the notation they can write |
+| D-2: Treat LaTeX as authoritative, and degrade what the Web side cannot render (for example by turning it into images) | Authors get more freedom. Math on the Web partially becomes images and drops out of search, selection, and zoom |
 
-採用理由: 先行 3 実装がすべて「KaTeX 向けの LaTeX 文字列」で運用済みであり、
-945 件の相互参照を含む 173 ページの PDF が実際にこの前提で生成できている
-（＝共通部分集合が実用上足りていることが実測で確認できる）。
+Reason for adoption: all three predecessor implementations already operate with "LaTeX strings for KaTeX",
+and a 173-page PDF containing 945 cross-references is actually generated under this assumption
+(i.e., measurement confirms that the common subset is sufficient in practice).
 
 ---
 
-## 論点 E: 複数人が同時に「更新」することを要件に含めるか → **E-1**
+## Open question E: whether to include simultaneous "updates" by multiple people in the requirements → **E-1**
 
-| 選択肢 | 帰結 |
+| Option | Consequence |
 |---|---|
-| **E-1（採用）**: 単一の書き手を前提とする。ただし `baseRevision` による楽観ロックは型に残す | lost update は検出でき、拒否して書き手に伝えられる。衝突の**マージ**は作らない |
-| E-2: 複数の書き手の同時更新を初期から支える | セグメント単位のマージ規則が要る。§9.8 の「キー単位の全置換」と衝突し、選択肢が増える |
+| **E-1 (adopted)**: Assume a single writer. However, keep optimistic locking via `baseRevision` in the types | Lost updates can be detected, rejected, and reported to the writer. **Merging** of conflicts is not built |
+| E-2: Support simultaneous updates by multiple writers from the start | Merge rules per segment are needed. They conflict with "full replacement per key" in §9.8 and increase the options |
 
-採用理由: 要件に明示されているのは「複数人で見る」ことだけで、書き手の同時性は一次情報にない。
+Reason for adoption: the requirements state explicitly only that "multiple people view" the document; concurrency of writers is not in the primary sources.
 
-**その後、依頼者から将来要求としてゼミ形式の共同執筆（編集権の受け渡し）が示された。**
-これは E-1 を差し戻すものではない。編集権によって編集が直列化されるため、
-E-1 が「作らない」と決めたマージ規則は依然として不要である（domain-model.md §16.1）。
+**Later, the maintainer presented seminar-style co-authoring (handing over edit rights) as a future requirement.**
+This does not reverse E-1. Edit rights serialize editing, so
+the merge rules that E-1 decided "not to build" remain unnecessary (domain-model.md §16.1).
 
 ---
 
-## 図表 → **語彙に `figure` ブロックと `image` ノードを足す**
+## Figures → **add a `figure` block and an `image` node to the vocabulary**
 
-M1 では「実例が 0 件で形を一次情報から決められない」として保留していた。
-M2 で、§5.3 の判定基準（名前を持ち・指され・数えられるか）と依頼者の判断により確定した。
-検討の過程で出た「LaTeX を正本にしてレンダー時にパースする」案を採らなかった理由は
-domain-model.md §7.5 に記録した。
+In M1 this was deferred on the grounds that "there are zero real examples, so the shape cannot be determined from primary sources".
+In M2 it was settled by the criteria of §5.3 (does it have a name, is it referred to, is it numbered) and the maintainer's decision.
+The reason for not adopting the option raised during the discussion, "make LaTeX the source of truth and parse it at render time", is
+recorded in domain-model.md §7.5.

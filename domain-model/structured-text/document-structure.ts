@@ -1,9 +1,10 @@
 /**
- * L1（入力言語）: 文書要素をまとめる第一級の構造。
+ * L1 (input language): the first-class structure that groups document elements.
  *
- * 著者は節と要素グループの木を書く。`compileDocumentStructure` が、部分アップロード契約で
- * 既に確定している平坦なブロック列へ正規化すると同時に、所属関係を失わない索引を作る。
- * throw せず、構造上の不備は Result で返す。
+ * Authors write a tree of sections and element groups. `compileDocumentStructure` normalizes it into
+ * the flat block list already settled by the partial upload contract, and at the same time builds an
+ * index that does not lose the membership relations.
+ * It does not throw; structural defects are returned as a Result.
  */
 
 import { err, ok, type Result } from '../result.ts'
@@ -26,7 +27,7 @@ export type RemarkBlock<L extends string = string, M = unknown> = TheoremLikeBlo
   standing?: never
 }
 
-/** グループの中心になれる要素。主定理・主な主張・主な定義を同じ仕組みで表す。 */
+/** Elements that can be the focus of a group. Main theorems, main claims, and main definitions are expressed by the same mechanism. */
 export type FocalBlock<L extends string = string, M = unknown> =
   | AssertionBlock<L, M>
   | DefinitionBlock<L, M>
@@ -50,8 +51,8 @@ export type GroupMember<L extends string = string, M = unknown> =
   | { role: 'figure'; element: FigureBlock<L> }
 
 /**
- * 一つの中心要素と、それを支える要素群。
- * `beforeFocus` / `afterFocus` に分けることで、中心が一つであることと文書順を同時に型で表す。
+ * One focus element and the elements that support it.
+ * Splitting into `beforeFocus` / `afterFocus` expresses in the type both that there is exactly one focus and the document order.
  */
 export type ElementGroup<L extends string = string, M = unknown> = {
   kind: 'elementGroup'
@@ -70,7 +71,7 @@ export type SectionMember<L extends string = string, M = unknown> =
   | { role: 'supporting'; element: ElementGroup<L, M> }
   | { role: 'exposition'; element: ExpositoryBlock<L, M> }
 
-/** 章・節・項を同じ再帰型で表す。章名への写像は出力器が深さから決める。 */
+/** Chapters, sections, and subsections are expressed by the same recursive type. The renderer decides the mapping to chapter names from the depth. */
 export type Section<L extends string = string, M = unknown> = {
   kind: 'section'
   id: string
@@ -102,9 +103,9 @@ export type CompiledElementGroup = {
 }
 
 export type CompiledDocumentStructure<L extends string = string, M = unknown> = {
-  /** 既存のセグメント・採番・参照解決へ渡せる正規形。 */
+  /** The normal form that can be passed to the existing segments, numbering, and reference resolution. */
   blocks: readonly Block<L, M>[]
-  /** 出力器が所属を推論し直さないための、明示された構造索引。 */
+  /** An explicit structure index, so that renderers do not re-infer membership. */
   sections: readonly CompiledSection[]
   groups: readonly CompiledElementGroup[]
 }
@@ -114,7 +115,7 @@ export type DocumentStructureError =
   | { code: 'duplicate_structure_id'; id: string }
   | { code: 'duplicate_block_membership'; blockId: string }
 
-/** 末尾再帰（uniqueness.ts の要点と同じ。素朴なスプレッド連結は数百要素で TS2589 になる）。 */
+/** Tail recursion (same point as in uniqueness.ts: naive spread concatenation hits TS2589 at a few hundred elements). */
 type BlocksOfGroupMembers<
   T extends readonly GroupMember[],
   Acc extends readonly unknown[] = [],
@@ -133,7 +134,7 @@ type BlocksOfGroupMember<T extends GroupMember> =
       ? [Element]
       : []
 
-/** 要素グループを平坦化したときのブロックタプル。生成物の大域型検査で使う。 */
+/** The block tuple of a flattened element group. Used by the global type check of the generated files. */
 export type BlocksOfElementGroup<T extends ElementGroup> = [
   ...(T extends { beforeFocus: infer Before extends readonly GroupMember[] }
     ? BlocksOfGroupMembers<Before>
@@ -161,7 +162,7 @@ type BlocksOfSectionMember<T extends SectionMember> =
         ? [Element]
         : []
 
-/** 末尾再帰（uniqueness.ts の要点と同じ。素朴なスプレッド連結は数百要素で TS2589 になる）。 */
+/** Tail recursion (same point as in uniqueness.ts: naive spread concatenation hits TS2589 at a few hundred elements). */
 type BlocksOfSectionMembers<
   T extends readonly SectionMember[],
   Acc extends readonly unknown[] = [],
@@ -173,13 +174,13 @@ type BlocksOfSectionMembers<
     : Acc
   : Acc
 
-/** 1章を平坦化したときのブロックタプル。章単位なら巨大文書でも TypeScript の予算を超えない。 */
+/** The block tuple of one flattened chapter. Per chapter, even a huge document does not exceed TypeScript's budget. */
 export type BlocksOfSection<T extends Section> = [
   HeadingOfSection<T>,
   ...BlocksOfSectionMembers<T['children']>,
 ]
 
-/** 章ごとに `defineSection` したタプルを、生成物側で文書全体へ連結する（末尾再帰）。 */
+/** Concatenates the per-chapter tuples from `defineSection` into the whole document on the generated-files side (tail recursion). */
 export type BlocksOfSections<
   T extends readonly Section[],
   Acc extends readonly unknown[] = [],

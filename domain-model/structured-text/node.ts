@@ -1,13 +1,13 @@
 /**
- * L1（入力言語）: ブロック本文を構成するノード。
+ * L1 (input language): the nodes that make up the body of a block.
  *
- * 語彙は閉じている。**ノード種別を増やせるのはこのシステムだけ**であり、
- * 利用者側（テーマ・プロジェクト固有メタデータ）からは増やせない
- * （docs/domain-model.md §8.3）。増やすと全出力ターゲットが対応を迫られるため。
+ * The vocabulary is closed. **Only this system can add node kinds**; consumers
+ * (themes, project-specific metadata) cannot (docs/domain-model.md §8.3),
+ * because adding one forces every render target to support it.
  *
- * 型引数 `L` は「その文書に実在するラベル」のユニオン型で具体化される。
- * 既定の `string` はラベル束縛を持たない文脈（受け取り側・検証側）のための緩い形であり、
- * 著者が書く文脈では必ず生成済みのユニオン型で具体化する。
+ * The type parameter `L` is instantiated with the union type of "the labels that actually exist in the document".
+ * The default `string` is a loose form for contexts without label binding (the receiving side, the validating side);
+ * in the context where authors write, it is always instantiated with the generated union type.
  */
 
 export type TextNode = { type: 'text'; value: string }
@@ -16,32 +16,32 @@ export type DisplayMathNode = { type: 'displayMath'; tex: string }
 export type TodoNode = { type: 'todo'; value: string }
 
 /**
- * 画像。**実体は正本の外にある**ので、正本が持つのは資産の名前（`assetKey`）だけである。
- * LaTeX のビルドディレクトリ相対パスと Web の配信 URL では解決規則が違うので、
- * 解決は出力器へ渡す資産解決器が持つ（正本が出力形式を知らないための分離。§7.1）。
+ * Image. **The content lives outside the source of truth**, so the source of truth holds only the asset name (`assetKey`).
+ * A path relative to the LaTeX build directory and a Web delivery URL follow different resolution rules,
+ * so resolution belongs to the asset resolver passed to the renderer (a separation so that the source of truth does not know output formats; §7.1).
  *
- * `alt` は必須。テキストしか出せない文脈へ劣化させられない要素を正本に入れないため
- * （§7.4 判定 2: 全ターゲットが劣化つきで表現できること）。
+ * `alt` is required, so that no element that cannot degrade to a text-only context enters the source of truth
+ * (§7.4 criterion 2: every target can express it, with degradation).
  */
 export type ImageNode = { type: 'image'; assetKey: string; alt: string }
 
-/** 相互参照。宛先は実在するラベルだけ（存在しないラベルはコンパイル時に落ちる）。 */
+/** Cross-reference. The target is only an existing label (a nonexistent label fails at compile time). */
 export type RefNode<L extends string = string> = {
   type: 'ref'
   target: L
-  /** 参照の表示テキストの上書き。省略時はテーマの採番規則が決める。 */
+  /** Overrides the display text of the reference. When omitted, the theme's numbering rules decide. */
   label?: string
 }
 
 /**
- * 文献引用。**宛先は文書の外**（BibTeX データベースのキー）なので、`RefNode` とは別の種別である。
- * `RefNode` の宛先は同じ文書に実在するラベルで、型で束縛できる。引用のキーは正本の外側にある
- * `.bib` に属するので型では束縛できず、実在確認は出力器（`.bib` を読める立場）の仕事になる。
+ * Bibliographic citation. **The target is outside the document** (a key in a BibTeX database), so it is a kind separate from `RefNode`.
+ * The target of a `RefNode` is a label that exists in the same document and can be bound by the type. A citation key belongs
+ * to a `.bib` outside the source of truth, so it cannot be bound by the type; checking that it exists is the job of the renderer (which can read the `.bib`).
  *
- * `keys` は**空にできない**（引用先の無い引用は意味を持たない。実行時検証で拒否する）。
- * 複数キーは 1 つの引用としてまとめて出す（LaTeX の `\cite{a,b}`）。
+ * `keys` **cannot be empty** (a citation without a cited work is meaningless; runtime validation rejects it).
+ * Multiple keys are output together as one citation (LaTeX's `\cite{a,b}`).
  *
- * `note` は箇所指定（"Theorem 3.1" など）。LaTeX の `\cite[note]{keys}` の省略可能引数に対応する。
+ * `note` is a location specifier ("Theorem 3.1", etc.). It corresponds to the optional argument of LaTeX's `\cite[note]{keys}`.
  */
 export type CiteNode = { type: 'cite'; keys: readonly string[]; note?: string }
 
@@ -56,43 +56,43 @@ export type ListNode<L extends string = string> = {
 }
 
 /**
- * 図式の題に書けるノード。地の文と行中数式だけである。
+ * The nodes that can be written in a diagram title: only running text and inline math.
  *
- * 相互参照・引用・箇条を題に置けないのは、題が箱の中に収まる短い名前だからである。
- * 参照を許すと、解決済み文書（`resolved/`）が図式の内側まで参照を解決しなければならなくなるが、
- * 箱の名前の中から別のブロックを指す実例は無い。
+ * Cross-references, citations, and lists cannot be placed in a title because a title is a short name that fits in a box.
+ * Allowing references would force the resolved document (`resolved/`) to resolve references inside diagrams,
+ * but there is no actual case of a box name pointing to another block.
  */
 export type DiagramLabelNode = TextNode | MathNode
 
-/** 図式の枠。複数の箱をまとめて囲み、題を付ける。 */
+/** A diagram group. Encloses several boxes together and gives them a title. */
 export type DiagramGroup = {
   id: string
   title: readonly DiagramLabelNode[]
 }
 
 /**
- * 図式の箱。**位置は著者が格子の上で決める**（`column` が列、`row` が行。行は上から 0, 1, 2, …）。
- * 自動レイアウトをしないのは、矢印の並びを著者が決めればねじれが起きないためである。
- * 列は小数でもよい（箱を列の間に置くため）。行は整数で、矢印は上の行から下の行へ向かう。
+ * A diagram box. **The author decides its position on a grid** (`column` is the column, `row` is the row; rows are 0, 1, 2, ... from the top).
+ * There is no automatic layout because if the author decides the arrangement of edges, no twisting occurs.
+ * A column may be fractional (to place a box between columns). A row is an integer, and edges go from an upper row to a lower row.
  */
 export type DiagramBox = {
   id: string
   title: readonly DiagramLabelNode[]
-  /** 所属する枠の id。枠に入れない箱は省く。 */
+  /** The id of the group it belongs to. Omitted for a box not in any group. */
   group?: string
   column: number
   row: number
 }
 
-/** 図式の矢印。`from` の箱から `to` の箱へ向かう。 */
+/** A diagram edge. Goes from the `from` box to the `to` box. */
 export type DiagramEdge = { from: string; to: string }
 
 /**
- * 箱・枠・矢印からなる図式。中身は構造で書き、座標は持たない。
- * 座標は出力器が共有する 1 か所（`renderers/diagram/`）が著者の格子位置から計算する。
+ * A diagram made of boxes, groups, and edges. The content is written as structure and holds no coordinates.
+ * The coordinates are computed from the author's grid positions in one place shared by the renderers (`renderers/diagram/`).
  *
- * 文字しか出せない文脈へも劣化できる（箱の題と矢印の両端を並べれば中身が尽きる）ので、
- * 画像ノードのような代替文 `alt` は持たない（docs/domain-model.md §7.4 判定 2）。
+ * It can degrade to a text-only context (listing the box titles and the ends of the edges exhausts its content),
+ * so it has no alternative text `alt` like an image node does (docs/domain-model.md §7.4 criterion 2).
  */
 export type DiagramNode = {
   type: 'diagram'
@@ -113,7 +113,7 @@ export type Node<L extends string = string> =
   | ListNode<L>
   | DiagramNode
 
-/** ノード種別の全体。実行時検証と、語彙が閉じていることの表明に使う。 */
+/** All node kinds. Used by runtime validation and to state that the vocabulary is closed. */
 export const NODE_TYPES = [
   'text',
   'math',
@@ -129,24 +129,24 @@ export const NODE_TYPES = [
 
 export type NodeType = (typeof NODE_TYPES)[number]
 
-/** 段落・箇条の子として素の文字列を書けるようにするための入力型。 */
+/** An input type that allows plain strings to be written as children of paragraphs and lists. */
 export type InlineInput<L extends string = string> = string | Node<L>
 
 export const text = (value: string): TextNode => ({ type: 'text', value })
 
 /**
- * 行中数式。`tex` は **LaTeX と KaTeX の共通部分集合**でなければならない
- * （docs/domain-model.md §7.3 / 論点 D-1）。部分集合から外れた入力は生成段で落とす。
+ * Inline math. `tex` must be in **the common subset of LaTeX and KaTeX**
+ * (docs/domain-model.md §7.3 / open question D-1). Input outside the subset is rejected at the generation stage.
  */
 export const math = (tex: string): MathNode => ({ type: 'math', tex })
 
-/** 別行立て数式。制約は `math` と同じ。 */
+/** Display math. The constraints are the same as for `math`. */
 export const displayMath = (tex: string): DisplayMathNode => ({ type: 'displayMath', tex })
 
-/** 未完であるという事実そのもの。体裁ではなく意味なので正本に載る（§7.2）。 */
+/** The fact of being unfinished itself. It is semantics, not presentation, so it is in the source of truth (§7.2). */
 export const todo = (value: string): TodoNode => ({ type: 'todo', value })
 
-/** 画像。`assetKey` は資産の名前で、実体の所在はターゲットごとに解決する。 */
+/** Image. `assetKey` is the asset name; where the content lives is resolved per target. */
 export const image = (assetKey: string, alt: string): ImageNode => ({
   type: 'image',
   assetKey,
@@ -154,9 +154,9 @@ export const image = (assetKey: string, alt: string): ImageNode => ({
 })
 
 /**
- * 文献引用。`keys` は BibTeX のキー。**空配列は禁止**（実行時検証が拒否する。
- * 型で空配列を禁じないのは、`readonly string[]` の非空性を素直に表す型が
- * 可変長引数以外に無く、可変長にすると `note` を後置できなくなるため）。
+ * Bibliographic citation. `keys` are BibTeX keys. **An empty array is forbidden** (runtime validation rejects it.
+ * The type does not forbid an empty array because, other than rest parameters, there is no type that plainly
+ * expresses non-emptiness of `readonly string[]`, and with rest parameters `note` could no longer come after).
  */
 export const cite = (keys: readonly string[], note?: string): CiteNode =>
   note === undefined ? { type: 'cite', keys } : { type: 'cite', keys, note }
@@ -172,10 +172,10 @@ export const list = <L extends string = string>(
   items: readonly (readonly InlineInput<L>[])[],
 ): ListNode<L> => ({ type: 'list', items: items.map(normalize) })
 
-/** 図式の題の入力。素の文字列は地の文として扱う。 */
+/** Input for a diagram title. A plain string is treated as running text. */
 export type DiagramLabelInput = string | DiagramLabelNode
 
-/** 題は 1 つ以上のノードを持つ（空の題の箱・枠は何も指さない）。 */
+/** A title has one or more nodes (a box or group with an empty title points to nothing). */
 type DiagramTitleInput = readonly [DiagramLabelInput, ...DiagramLabelInput[]]
 
 const normalizeDiagramLabel = (
@@ -184,13 +184,13 @@ const normalizeDiagramLabel = (
   title.map((part) => (typeof part === 'string' ? text(part) : part))
 
 /**
- * 図式。**枠・箱の id への参照を型で束縛する**:
- * 箱の `group` は宣言した枠の id だけ、矢印の `from` / `to` は宣言した箱の id だけを書ける
- * （打ち間違いはコンパイル時に TS2322 で落ちる）。
+ * Diagram. **References to group and box ids are bound by the type**:
+ * a box's `group` can only be the id of a declared group, and an edge's `from` / `to` only the id of a declared box
+ * (a typo fails at compile time with TS2322).
  *
- * id の重複・位置の重複・上向きの矢印は型では落とさず、実行時検証（`diagramIssuesOf`）が落とす。
- * 型で落とすには id の列全体の重複判定を再帰型で書く必要があり、`defineBlocks` の重複検出と
- * 同じ深さの問題（TS2589）を図式ごとに抱え込むことになるため。
+ * Duplicate ids, duplicate positions, and upward edges are not rejected by the type but by runtime validation (`diagramIssuesOf`).
+ * Rejecting them by type would require writing duplicate detection over the whole id list as a recursive type, taking on
+ * the same depth problem (TS2589) as duplicate detection in `defineBlocks` for every diagram.
  */
 export const diagram = <const GroupId extends string, const BoxId extends string>(spec: {
   groups: readonly { id: GroupId; title: DiagramTitleInput }[]

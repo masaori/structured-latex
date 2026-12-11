@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { buildChapterTree, renderChapterNavigation } from './chapter-navigation.ts'
+import { buildChapterTree, CHAPTER_NAVIGATION_SCRIPT, renderChapterNavigation } from './chapter-navigation.ts'
+import { DEFAULT_UI_TEXT } from './ui-text.ts'
 
-test('見出しレベルから章の吊り構造を作る', () => {
+test('builds the chapter hierarchy from heading levels', () => {
   const tree = buildChapterTree([
-    { level: 1, id: 'part', title: '部', number: '' },
-    { level: 2, id: 'chapter', title: '章', number: '1' },
-    { level: 3, id: 'section', title: '節', number: '' },
-    { level: 2, id: 'next', title: '次章', number: '2' },
+    { level: 1, id: 'part', title: 'Part', number: '' },
+    { level: 2, id: 'chapter', title: 'Chapter', number: '1' },
+    { level: 3, id: 'section', title: 'Section', number: '' },
+    { level: 2, id: 'next', title: 'Next chapter', number: '2' },
   ])
 
   assert.equal(tree.length, 1)
@@ -17,36 +18,36 @@ test('見出しレベルから章の吊り構造を作る', () => {
   assert.equal(tree[0]?.children[0]?.children[0]?.id, 'section')
 })
 
-test('親見出しより前にある章は最上位として残す', () => {
+test('a chapter that precedes any parent heading stays at the top level', () => {
   const tree = buildChapterTree([
-    { level: 2, id: 'preface', title: '前置き', number: '1' },
-    { level: 1, id: 'part', title: '本編', number: '' },
-    { level: 2, id: 'chapter', title: '章', number: '2' },
+    { level: 2, id: 'preface', title: 'Preface', number: '1' },
+    { level: 1, id: 'part', title: 'Main part', number: '' },
+    { level: 2, id: 'chapter', title: 'Chapter', number: '2' },
   ])
 
   assert.deepEqual(tree.map((node) => node.id), ['preface', 'part'])
   assert.equal(tree[1]?.children[0]?.id, 'chapter')
 })
 
-test('モバイルの目次には入れ子を含む全階層の見出しを出す', () => {
+test('the mobile contents show headings at every level, including nested ones', () => {
   const navigation = renderChapterNavigation([
-    { level: 1, id: 'part', title: '部', number: '' },
-    { level: 2, id: 'chapter', title: '章', number: '1' },
-    { level: 3, id: 'section', title: '節', number: '1.1' },
+    { level: 1, id: 'part', title: 'Part', number: '' },
+    { level: 2, id: 'chapter', title: 'Chapter', number: '1' },
+    { level: 3, id: 'section', title: 'Section', number: '1.1' },
   ])
 
   assert.match(navigation.desktopHtml, /data-target="chapter"/)
   assert.match(navigation.mobileHtml, /data-target="part"/)
   assert.match(navigation.mobileHtml, /data-target="chapter"/)
   assert.match(navigation.mobileHtml, /data-target="section"/)
-  // 入れ子は入れ子のまま出す（最上位の横並びへ潰さない）
+  // Nesting is kept as nesting (not flattened into a single top-level row)
   assert.match(navigation.mobileHtml, /data-target="part"[^]*<ul>[^]*data-target="chapter"/)
 })
 
-test('モバイルの目次はハンバーガーで開閉する', () => {
+test('the mobile contents open and close with a hamburger button', () => {
   const navigation = renderChapterNavigation([
-    { level: 1, id: 'part', title: '部', number: '' },
-    { level: 2, id: 'chapter', title: '章', number: '1' },
+    { level: 1, id: 'part', title: 'Part', number: '' },
+    { level: 2, id: 'chapter', title: 'Chapter', number: '1' },
   ])
 
   const controls = /<button type="button" class="chapter-navigation__toggle" aria-expanded="false" aria-controls="([^"]+)"/
@@ -54,7 +55,29 @@ test('モバイルの目次はハンバーガーで開閉する', () => {
   assert.notEqual(controls, null)
   const menuId = controls?.[1] ?? ''
   assert.notEqual(menuId, '')
-  // aria-controls の指す先が実在し、既定では閉じている
+  // The element aria-controls points to exists and is closed by default
   assert.match(navigation.mobileHtml, new RegExp(`<div class="chapter-navigation__menu" id="${menuId}" hidden>`))
-  assert.match(navigation.mobileHtml, /aria-label="目次を開く"/)
+  assert.match(navigation.mobileHtml, /aria-label="Open contents"/)
+})
+
+test('the reader-facing strings follow the given UI text, and the toggle carries both of its labels', () => {
+  const navigation = renderChapterNavigation(
+    [{ level: 1, id: 'chapter', title: 'Chapter', number: '1' }],
+    DEFAULT_UI_TEXT.ja,
+  )
+
+  assert.match(navigation.desktopHtml, new RegExp(`<div class="chapter-navigation__title">${DEFAULT_UI_TEXT.ja.contents}</div>`))
+  assert.match(navigation.desktopHtml, new RegExp(`>1${DEFAULT_UI_TEXT.ja.numberTitleSeparator}Chapter</a>`))
+  assert.match(navigation.mobileHtml, new RegExp(`aria-label="${DEFAULT_UI_TEXT.ja.openContents}"`))
+  assert.match(navigation.mobileHtml, new RegExp(`data-label-close="${DEFAULT_UI_TEXT.ja.closeContents}"`))
+  assert.doesNotMatch(CHAPTER_NAVIGATION_SCRIPT, /Open contents|Close contents/)
+})
+
+test('UI strings are escaped', () => {
+  const navigation = renderChapterNavigation(
+    [{ level: 1, id: 'chapter', title: 'Chapter', number: '' }],
+    { ...DEFAULT_UI_TEXT.en, openContents: 'Open "contents"' },
+  )
+
+  assert.match(navigation.mobileHtml, /aria-label="Open &quot;contents&quot;"/)
 })

@@ -1,53 +1,53 @@
-# プログラミング哲学
+# Programming philosophy
 
-## AI時代のプログラミング戦略
+## Programming strategy in the age of AI
 
-AIによって低コストに高品質なコードが生成されるようになった。しかし、以下のファクトにより、**厳密な依存関係コントロール**・**曖昧さの排除されたアーキテクチャ**・**プログラムによるコード自動生成**が今まで以上に重要であることが浮き彫りになった時代だと言える。
+AI now generates high-quality code at low cost. However, the following facts make it clear that this is an age in which **strict control of dependencies**, **an architecture free of ambiguity**, and **automatic code generation by programs** are more important than ever.
 
-### AIと人類の共通点：確率的に振る舞う
+### What AI and humans have in common: they behave probabilistically
 
-- AIも人間も確率的に振る舞う。どちらも一定のエラー可能性があり、これが0になることはない。
-- 高品質に一見見えるコードだとしても、エラーは指数関数的に累積し、必ずどこかで爆発する。
+- Both AI and humans behave probabilistically. Both have a certain probability of error, and it never becomes zero.
+- Even code that looks high quality accumulates errors exponentially, and it will blow up somewhere.
 
-### AIと人類の違い：認知能力の飛躍的増加
+### How AI and humans differ: a dramatic increase in cognitive capacity
 
-- AIの登場により認知能力が飛躍的に増加した。
-- これにより、より複雑なルール設計であっても「厳密性」さえ担保されていれば運用が可能になった。
+- The arrival of AI has dramatically increased cognitive capacity.
+- As a result, even more complex rule designs can be operated, as long as "rigor" is guaranteed.
 
-### 結論：エントロピーの最小化
+### Conclusion: minimize entropy
 
-以上から言えることは、一つ一つの作業に対しての **「エントロピー = 選択肢の多さ」をいかに小さくするか** が最も重要だという点である。
+What follows from the above is that the most important thing is **how small we can make the "entropy = the number of choices"** for each individual task.
 
-このことを最優先したルール・アーキテクチャを敷く。
+We put in place rules and an architecture that give this the highest priority.
 
 ---
 
-## 具体戦術
+## Concrete tactics
 
-以下の4つの戦術は互いに依存し合い、それぞれの目的を高め合っている。
+The following four tactics depend on one another and reinforce one another's goals.
 
-### 1. 原理主義的なDDD
+### 1. Fundamentalist DDD
 
-本来DDDはユーザーのメンタルモデルをプログラムが理解できる形で記述し、それをソースコードに適用し続けることが本懐であった。これを厳密なルール・アーキテクチャ設計と自動生成によって、より一層促進する。
+The original purpose of DDD was to describe the user's mental model in a form a program can understand, and to keep applying it to the source code. We push this further with strict rules, architecture design, and automatic generation.
 
-さらに、UI設計の思想としてOOUI（オブジェクト指向UI）設計を導入することで、domain-modelの表現を中心としたUI設計が可能となる。ドメインモデルがバックエンドからフロントエンドのUI構造まで一貫して貫かれることで、DDDの本懐がシステム全体で実現される。
+In addition, by adopting OOUI (object-oriented UI) design as the UI design philosophy, UI design can be centered on the representation of the domain-model. With the domain model running consistently from the backend all the way to the frontend UI structure, the original purpose of DDD is realized across the whole system.
 
-### 2. カスタマイズされたクリーンアーキテクチャ / FSD の厳密な運用
+### 2. Strict operation of a customized Clean Architecture / FSD
 
-- どちらのアーキテクチャも「依存関係のコントロール」を主眼としている。
-- 関心の境界を常に「ドメイン知識」と「インフラ知識」によって厳密に定める。
+- Both architectures focus on "controlling dependencies".
+- Boundaries of concern are always drawn strictly by "domain knowledge" and "infrastructure knowledge".
 
-### 3. できるだけ多くのコードを自動生成する
+### 3. Generate as much code as possible automatically
 
-- 自動生成されたコードは理論上エントロピーが0である。
-- 「自動生成コードの組み合わせ」として作業設計することにより、作業全体のエントロピーを最小化する。
-- domain-model の表現を Entity-Relation とすることにより、シンプルな CRUD / RESTful API についてはほぼ自動生成できる。
-- 特定のAPIについてのみの実装要件が出てきた場合は、**必ず**一度立ち止まり、自動生成スクリプトに敷衍することが可能ではないか考え、できるだけ全ての共通仕様とするべき。
-- 最適化等を後で行う場合は、自動生成を切り分ける設定を設計するか、wrapした手書きコードを実装することで、エントロピーの増加せざるを得ない箇所を最小限に止めるよう努力する。
+- Automatically generated code has, in theory, zero entropy.
+- By designing work as "a combination of automatically generated code", the entropy of the work as a whole is minimized.
+- By representing the domain-model as Entity-Relation, simple CRUD / RESTful APIs can be generated almost entirely automatically.
+- When an implementation requirement arises for one specific API only, you **must** stop once and consider whether it can be generalized into the generation script; as far as possible, it should become a shared specification.
+- When optimizations are made later, design a setting that carves them out of the automatic generation, or implement handwritten code that wraps it, and strive to keep the places where entropy unavoidably increases to a minimum.
 
-### 4. ユーザーファーストなエラーハンドリング
+### 4. User-first error handling
 
-- エラーは「ユーザーの操作に影響がある事象」であり、伝える必要のないエラーは存在しない。
-- エラーハンドリングの起点は「ユーザーにどう伝えるか」であり、技術的な都合ではない。
-- 型システムによってエラーの存在を可視化し、処理漏れをコンパイル時に防ぐ。
-- **エラーに関わるコードを書く際は、必ず[エラーハンドリング戦略](./error-handling-strategy.md)を参照すること。**
+- An error is "an event that affects the user's operation"; there is no error that need not be communicated.
+- The starting point of error handling is "how to tell the user", not technical convenience.
+- Make the existence of errors visible through the type system, and prevent missed handling at compile time.
+- **When writing code that involves errors, always refer to the [Error handling strategy](./error-handling-strategy.md).**

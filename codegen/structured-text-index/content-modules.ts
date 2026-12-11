@@ -1,12 +1,12 @@
 /**
- * プロジェクトの `content/` と `notes/` を読み込む共通処理。
+ * Shared loading of a project's `content/` and `notes/`.
  *
- * 先行実装（`structured-latex/tools/content-modules.ts`）の一般化。
- * **ファイル名昇順が文書順**であり、これはセグメントのキー昇順という一般規則の
- * ファイルシステム上の具体化である（docs/domain-model.md F1, §9.4）。
+ * A generalization of the predecessor implementation (`structured-latex/tools/content-modules.ts`).
+ * **Ascending file-name order is document order**; this is the file-system realization of the general rule
+ * that segments are ordered by ascending key (docs/domain-model.md F1, §9.4).
  *
- * 抽出はソースの構文解析ではなく、モジュールを実際に import して値を読む
- * （実行時の値そのものを正とするため）。
+ * Extraction does not parse the source; it actually imports the modules and reads the values
+ * (so that the runtime values themselves are authoritative).
  */
 
 import { existsSync, readdirSync } from 'node:fs'
@@ -33,7 +33,7 @@ export type LoadedNoteFile = { file: string; notes: readonly Note[] }
 const isSourceFile = (fileName: string): boolean =>
   fileName.endsWith('.ts') && !fileName.endsWith('.d.ts')
 
-/** dir 直下のソースファイル名を昇順（＝文書順）で返す。 */
+/** Returns the source file names directly under dir in ascending order (= document order). */
 export const listSourceFiles = (dir: string): string[] => {
   if (!existsSync(dir)) return []
   return readdirSync(dir).filter(isSourceFile).sort()
@@ -47,12 +47,12 @@ const loadDefaultExport = async (dir: string, fileName: string): Promise<unknown
 export const contentDirOf = (projectDir: string): string => join(projectDir, 'content')
 export const notesDirOf = (projectDir: string): string => join(projectDir, 'notes')
 
-/** `content/` の全ファイルを文書順で読む。default export が配列でなければ落とす。 */
+/** Reads all files in `content/` in document order. Fails if a default export is not an array. */
 export const loadContentFiles = async (projectDir: string): Promise<LoadedBlockFile[]> => {
   return loadBlockFiles(contentDirOf(projectDir))
 }
 
-/** 任意の content ディレクトリを文書順で読む（翻訳ロケール用）。 */
+/** Reads an arbitrary content directory in document order (for translation locales). */
 export const loadBlockFiles = async (dir: string): Promise<LoadedBlockFile[]> => {
   const loaded: LoadedBlockFile[] = []
   for (const file of listSourceFiles(dir)) {
@@ -72,12 +72,12 @@ export const loadBlockFiles = async (dir: string): Promise<LoadedBlockFile[]> =>
     const schema = createRuntimeSchema({ unknownBlockMeta: 'passthrough' })
     const validated = schema.validateDocumentStructure(document, file)
     if (!validated.success) {
-      throw new TypeError(`${file} の文書構造が不正:
+      throw new TypeError(`invalid document structure in ${file}:
 ${JSON.stringify(validated.error, null, 2)}`)
     }
     const compiled = compileDocumentStructure(validated.data)
     if (!compiled.success) {
-      throw new TypeError(`${file} の文書構造を正規化できない:
+      throw new TypeError(`cannot normalize the document structure in ${file}:
 ${JSON.stringify(compiled.error, null, 2)}`)
     }
     loaded.push({ file, blocks: compiled.data.blocks, sourceKind })
@@ -85,18 +85,18 @@ ${JSON.stringify(compiled.error, null, 2)}`)
   return loaded
 }
 
-/** `notes/` の全ファイルを読む。ディレクトリが無ければ 0 件。 */
+/** Reads all files in `notes/`. If the directory does not exist, returns none. */
 export const loadNoteFiles = async (projectDir: string): Promise<LoadedNoteFile[]> => {
   return loadNotesFiles(notesDirOf(projectDir))
 }
 
-/** 任意の notes ディレクトリを読む（翻訳ロケール用）。 */
+/** Reads an arbitrary notes directory (for translation locales). */
 export const loadNotesFiles = async (dir: string): Promise<LoadedNoteFile[]> => {
   const loaded: LoadedNoteFile[] = []
   for (const file of listSourceFiles(dir)) {
     const notes = await loadDefaultExport(dir, file)
     if (!Array.isArray(notes)) {
-      throw new TypeError(`${file} の default export は配列でなければならない`)
+      throw new TypeError(`the default export of ${file} must be an array`)
     }
     loaded.push({ file, notes: notes as readonly Note[] })
   }

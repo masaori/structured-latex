@@ -1,26 +1,26 @@
 /**
- * 章番号の振り出しを、HTML と LaTeX の出力器で同じにするための宣言と変換。
+ * Declaration and conversion that make the starting chapter number the same in the HTML and LaTeX renderers.
  *
- * 各論文の出力器は章を自分で数えている。振り出しの値をこの宣言 1 つから受け取ることで、
- * HTML の「節 0」と PDF の「0 章」が食い違わないようにする。
+ * Each paper's renderer counts chapters itself. Receiving the starting value from this single declaration
+ * keeps "section 0" in HTML and "chapter 0" in the PDF from disagreeing.
  */
 
 import type { HeadingStartNumber } from '../domain-model/resolved/numbering.ts'
 
 export type ChapterNumbering = {
-  /** 文書で最初に現れる章の番号。0 なら第 0 章から振る。 */
+  /** Number of the first chapter in the document. If 0, numbering starts at chapter 0. */
   readonly firstChapterNumber: HeadingStartNumber
 }
 
 export const DEFAULT_CHAPTER_NUMBERING: ChapterNumbering = { firstChapterNumber: 1 }
 
-/** 文書で `index` 番目（0 始まり）に現れた章の番号。 */
+/** Number of the chapter that appears at position `index` (0-based) in the document. */
 export const chapterNumberAt = (numbering: ChapterNumbering, index: number): number =>
   numbering.firstChapterNumber + index
 
 /**
- * LaTeX の章のカウンタを振り出しに合わせる命令。最初の章の節コマンドより前に置く。
- * LaTeX の節コマンドはカウンタを 1 進めてから番号を組むので、振り出しより 1 小さい値を入れる。
+ * Command that aligns the LaTeX chapter counter with the starting number. Put it before the sectioning command of the first chapter.
+ * LaTeX sectioning commands increment the counter before typesetting the number, so the counter is set to one less than the start.
  */
 export const latexChapterCounterSetup = (numbering: ChapterNumbering, counterName: string): string =>
   `\\setcounter{${counterName}}{${numbering.firstChapterNumber - 1}}`

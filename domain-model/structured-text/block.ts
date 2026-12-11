@@ -1,14 +1,14 @@
 /**
- * L1（入力言語）: ブロックとノート。
+ * L1 (input language): blocks and notes.
  *
- * ブロックは 2 種だけ（見出し・定理型）。**ブロック種別を増やせるのはこのシステムだけ**
- * （docs/domain-model.md §8.3）。図表を語彙に入れていない理由と、入れるときの形は
- * docs/design-notes/figure-node-decision.md に記録してある。
+ * There are only two kinds of blocks (heading, theorem-like). **Only this system can add block kinds**
+ * (docs/domain-model.md §8.3). The reason figures are not in the vocabulary, and the shape to use when
+ * adding them, are recorded in docs/design-notes/figure-node-decision.md.
  *
- * 型引数:
- *   `L` … その文書に実在するラベルのユニオン型（生成物 `labels.generated.ts`）
- *   `M` … プロジェクト固有メタデータ（意味の拡張。§5.4 / §8.5）。既定の `unknown` は
- *          交差しても何も足さないので、拡張しないプロジェクトは意識しなくてよい。
+ * Type parameters:
+ *   `L` ... the union type of the labels that actually exist in the document (the generated file `labels.generated.ts`)
+ *   `M` ... project-specific metadata (a semantic extension; §5.4 / §8.5). The default `unknown` adds
+ *          nothing when intersected, so projects that do not extend need not be aware of it.
  */
 
 import type { Node } from './node.ts'
@@ -18,11 +18,11 @@ export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6
 export const HEADING_LEVELS = [1, 2, 3, 4, 5, 6] as const satisfies readonly HeadingLevel[]
 
 /**
- * 本文を持つブロックの種別。
+ * The kinds of blocks that have a body.
  *
- * `overview`（概要）は、文書や章が何を目標にし、どう組み立てられているかを示す案内である。
- * 何かを主張も定義もせず、本文の論証を補う注意（`remark`）とも役割が違う。
- * 論文のゴール・章立て・各章のゴールの式の一覧を、注意として書かずに済ませるために置いた。
+ * `overview` is a guide that shows what a document or chapter aims at and how it is put together.
+ * It neither claims nor defines anything, and its role differs from a remark (`remark`), which supplements the argument of the body.
+ * It was added so that the paper's goal, chapter structure, and the list of formulas that are each chapter's goal need not be written as remarks.
  */
 export type TheoremLikeKind = 'theorem' | 'definition' | 'claim' | 'remark' | 'note' | 'overview'
 
@@ -36,11 +36,11 @@ export const THEOREM_LIKE_KINDS = [
 ] as const satisfies readonly TheoremLikeKind[]
 
 /**
- * 主張の**身分**。その主張が文書の到達点（主定理）か、そこへ至る道具（サブ定理）かを宣言する。
+ * The **standing** of a claim. Declares whether the claim is a destination of the document (main theorem) or a tool for getting there (sub-theorem).
  *
- * 意味であって体裁ではない（docs/domain-model.md §7.2 の判定: この情報を落とすと
- * 「この節で何を示したのか」という文書の主張そのものが読み取れなくなる）。
- * 主定理を目立たせる・サブ定理を折りたたむといった見せ方は体裁であり、出力器側が決める。
+ * It is semantics, not presentation (by the criterion of docs/domain-model.md §7.2: dropping this information
+ * makes the document's claim itself, "what was shown in this section", unreadable).
+ * How it is shown, such as highlighting main theorems or collapsing sub-theorems, is presentation and is decided by the renderer.
  */
 export type TheoremStanding = 'mainTheorem' | 'subTheorem'
 
@@ -50,8 +50,8 @@ export const THEOREM_STANDINGS = [
 ] as const satisfies readonly TheoremStanding[]
 
 /**
- * 身分を宣言できる種別。**主張型（定理・主張）だけ**である。
- * 定義・注意・ノート・概要は何かを主張して証明する対象ではないので、到達点にも道具にもならない。
+ * The kinds that can declare a standing. **Only claim-like kinds (theorem, claim)**.
+ * Definitions, remarks, notes, and overviews do not claim anything to be proved, so they are neither destinations nor tools.
  */
 export type StandingBearingKind = Extract<TheoremLikeKind, 'theorem' | 'claim'>
 
@@ -61,9 +61,9 @@ export const STANDING_BEARING_KINDS = [
 ] as const satisfies readonly StandingBearingKind[]
 
 /**
- * 宣言が無いときの身分。**サブ定理**を既定にする。
- * 到達点は文書全体でごく少数であり、全主張へ宣言を必須にすると分類の判断が大量に発生する。
- * 「印を付けたものだけが主定理」という形にして、付け忘れが主定理の乱造にならないようにする。
+ * The standing when none is declared. The default is **sub-theorem**.
+ * Destinations are very few in a whole document, and requiring a declaration on every claim would produce a large number of classification decisions.
+ * The rule "only what is marked is a main theorem" keeps a forgotten mark from producing a flood of main theorems.
  */
 export const DEFAULT_THEOREM_STANDING: TheoremStanding = 'subTheorem'
 
@@ -80,18 +80,19 @@ export const BLOCK_KINDS = [
 ] as const satisfies readonly BlockKind[]
 
 /**
- * タイトルの中身。`text`（素のテキスト）と `tex`（数式を含む LaTeX）の
- * **少なくとも一方が必須**。空の `{}` はコンパイル時に落ちる。
+ * The content of a title. **At least one of** `text` (plain text) and `tex` (LaTeX including math)
+ * **is required**. An empty `{}` fails at compile time.
  */
 export type TitleContent = { text: string; tex?: string } | { text?: string; tex: string }
 
 export type Title = TitleContent | null
 
 /**
- * 由来。先行実装の `sourcePath` / `sourceOrdinal` を一般化したもの。
+ * Origin. A generalization of `sourcePath` / `sourceOrdinal` in the predecessor implementation.
  *
- * **任意である。** 先行 2 実装では必須だが、これは Typst 原本からの移行という一時的な事情に
- * 由来するものであって、入力言語の契約に属さない（原本を持たない文書でも正本は成立する）。
+ * **It is optional.** The two predecessor implementations require it, but that stems from the temporary
+ * circumstance of migrating from Typst originals and is not part of the input language contract
+ * (the source of truth holds even for a document without an original).
  */
 export type Origin = { path: string; ordinal: number }
 
@@ -102,32 +103,32 @@ type BlockCommon<L extends string> = {
 }
 
 /**
- * 定理型ブロック（本文を持つ）。
- * メタデータ `M` の拡張が定理型にだけ効くのは、integrable-lattice が
- * 「住処は本文ブロックでは必須、見出しには書けない」と定めているのに合わせたもの。
+ * Theorem-like block (has a body).
+ * The extension by metadata `M` applies only to theorem-like blocks to match integrable-lattice's rule
+ * "the habitat is required on body blocks and cannot be written on headings".
  */
 type TheoremLikeCommon<L extends string, M> = BlockCommon<L> &
   M & {
     title?: Title
     statement: readonly Node<L>[]
     proof?: readonly Node<L>[]
-    /** 見出し専用のフィールド。定理型では書けない（コンパイル時に拒否）。 */
+    /** A heading-only field. Cannot be written on a theorem-like block (rejected at compile time). */
     level?: never
-    /** 図表専用のフィールド。定理型では書けない。 */
+    /** Figure-only fields. Cannot be written on a theorem-like block. */
     content?: never
     caption?: never
-    /** 注記欄は持てない。参照用ノートは Note として分離する（I5 の入口を塞ぐ）。 */
+    /** Cannot have a notes field. Notes are separated as Note (closing the entry point for violating I5). */
     notes?: never
   }
 
-/** 主張型（定理・主張）。身分 `standing` を宣言できる唯一のブロック。 */
+/** Claim-like (theorem, claim). The only blocks that can declare a standing (`standing`). */
 export type StandingBearingBlock<L extends string = string, M = unknown> = TheoremLikeCommon<L, M> & {
   kind: StandingBearingKind
-  /** 省略時は `DEFAULT_THEOREM_STANDING`（サブ定理）として扱う。 */
+  /** When omitted, treated as `DEFAULT_THEOREM_STANDING` (sub-theorem). */
   standing?: TheoremStanding
 }
 
-/** 定義・注意・ノート・概要。身分は宣言できない（コンパイル時に拒否）。 */
+/** Definition, remark, note, overview. Cannot declare a standing (rejected at compile time). */
 export type UnrankedTheoremLikeBlock<L extends string = string, M = unknown> = TheoremLikeCommon<
   L,
   M
@@ -136,60 +137,60 @@ export type UnrankedTheoremLikeBlock<L extends string = string, M = unknown> = T
   standing?: never
 }
 
-/** 本文を持つブロック（定理型）。 */
+/** A block with a body (theorem-like). */
 export type TheoremLikeBlock<L extends string = string, M = unknown> =
   | StandingBearingBlock<L, M>
   | UnrankedTheoremLikeBlock<L, M>
 
-/** 見出しブロック（文書構造だけを持ち、本文を持たない）。 */
+/** Heading block (holds only document structure, no body). */
 export type HeadingBlock<L extends string = string> = BlockCommon<L> & {
   kind: HeadingKind
   level: HeadingLevel
   title: TitleContent
-  /** 見出しは本文を持たない（コンパイル時に拒否）。 */
+  /** A heading has no body (rejected at compile time). */
   statement?: never
   proof?: never
   content?: never
   caption?: never
   notes?: never
-  /** 見出しは主張ではないので身分を持てない。 */
+  /** A heading is not a claim, so it cannot have a standing. */
   standing?: never
 }
 
 /**
- * 図表ブロック。
+ * Figure block.
  *
- * ブロックである根拠（ブロックとノードの判定基準。docs/domain-model.md §5.3.1）:
- * 文書順に位置を占め、`id` を持ち、`labels` を宣言して**参照の宛先になれ**、番号が振られる。
- * ノード（同一性を持たない中身）ではこれを満たせない。
+ * Why it is a block (the criterion for blocks vs. nodes; docs/domain-model.md §5.3.1):
+ * it occupies a position in document order, has an `id`, declares `labels` and **can be the target of a reference**, and is numbered.
+ * A node (content without identity) cannot satisfy this.
  *
- * キャプションは**ノード列**であってノートではない。ノート（`Note`）は出版物に載らない
- * 補足（I5）であり、キャプションをそこへ置くと出版物から図の説明が消える。
+ * The caption is **a list of nodes**, not a note. A note (`Note`) is a supplement that does not appear
+ * in the publication (I5); putting the caption there would remove the figure's description from the publication.
  */
 export type FigureBlock<L extends string = string> = BlockCommon<L> & {
   kind: FigureKind
-  /** 図の本体。画像ノードのほか、数式や箇条で図式を書いてもよい。 */
+  /** The body of the figure. Besides image nodes, a diagram may be written with math or lists. */
   content: readonly Node<L>[]
-  /** キャプション。段落・数式・相互参照が書ける。 */
+  /** Caption. Paragraphs, math, and cross-references can be written. */
   caption?: readonly Node<L>[]
-  /** 定理型・見出し専用のフィールドは書けない（コンパイル時に拒否）。 */
+  /** Fields specific to theorem-like blocks and headings cannot be written (rejected at compile time). */
   statement?: never
   proof?: never
   level?: never
   notes?: never
-  /** 図表は主張ではないので身分を持てない。 */
+  /** A figure is not a claim, so it cannot have a standing. */
   standing?: never
 }
 
-/** 文書を構成するブロック。**配列の並びが文書順の正準表現**。 */
+/** The blocks that make up a document. **The order of the array is the canonical representation of document order**. */
 export type Block<L extends string = string, M = unknown> =
   | TheoremLikeBlock<L, M>
   | HeadingBlock<L>
   | FigureBlock<L>
 
 /**
- * 参照用ノート。**文書本体ではない**（I5）。
- * `targets` は 1 件以上（空タプルはコンパイル時に落ちる）。
+ * Note. **Not part of the document body** (I5).
+ * `targets` has one or more entries (an empty tuple fails at compile time).
  */
 export type Note<L extends string = string> = {
   id: string
@@ -200,17 +201,17 @@ export type Note<L extends string = string> = {
 }
 
 /**
- * ブロックの身分を読む。**宣言が無ければサブ定理**（`DEFAULT_THEOREM_STANDING`）。
- * 既定値をここ 1 か所に置き、出力器ごとに「宣言が無いときどうするか」を書かせない。
+ * Reads the standing of a block. **Without a declaration it is a sub-theorem** (`DEFAULT_THEOREM_STANDING`).
+ * The default lives in this one place, so that each renderer does not have to write "what to do without a declaration".
  *
- * 引数を `Block<L, M>` ではなく最小の形にしてあるのは、プロジェクト固有メタデータ `M` が
- * 判別共用体のとき（住処 ↔ ℝ 脱出の対応など）`TheoremLikeCommon & M` の共用体が
- * `Block<L, M>` へ代入できず、呼び出し側が型検査で落ちるためである（実測）。
+ * The argument is the minimal shape rather than `Block<L, M>` because when the project-specific metadata `M`
+ * is a discriminated union (such as the habitat <-> ℝ escape correspondence), the union `TheoremLikeCommon & M`
+ * cannot be assigned to `Block<L, M>` and the caller fails the type check (measured).
  */
 export const standingOf = (block: { standing?: TheoremStanding }): TheoremStanding =>
   block.standing ?? DEFAULT_THEOREM_STANDING
 
-/** 見出しか判定する（`M` に依存せず narrowing できる形にしておく）。 */
+/** Determines whether it is a heading (in a form that can narrow without depending on `M`). */
 export const isHeadingBlock = <L extends string, M>(
   block: Block<L, M>,
 ): block is HeadingBlock<L> => block.kind === 'heading'

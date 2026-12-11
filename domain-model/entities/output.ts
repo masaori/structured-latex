@@ -1,9 +1,10 @@
 /**
- * 出力側の entity（テーマ・成果物）と、配信側の entity（購読）。
+ * Output-side entities (themes, artifacts) and delivery-side entities (subscriptions).
  *
- * テーマは**解決済み文書より後段でだけ効く**。テーマの中身（プリアンブル・見出し語・採番方針・
- * コンポーネント差し替え）は ER の列ではなく宣言の JSON として持つ。中身の型は M4 で
- * `domain-model/theme/` に定める（論点 B-2: 閉じた役割ユニオンに限って差し替えを許す）。
+ * A theme **takes effect only downstream of the resolved document**. The contents of a theme (preamble,
+ * heading words, numbering policy, component replacement) are held not as ER columns but as a declaration
+ * JSON. The type of the contents is defined in M4 in `domain-model/theme/` (open question B-2: replacement
+ * is allowed only within a closed union of roles).
  */
 
 import { entity } from '@masaori/zod-to-entity-definitions'
@@ -12,46 +13,46 @@ import { z } from 'zod'
 import { User } from './actors.ts'
 import { Document, Revision } from './document.ts'
 
-/** 出力ターゲット。増やせるのはこのシステムだけ（利用者側からは増やせない）。 */
+/** Render targets. Only this system can add more (consumers cannot). */
 export const RENDER_TARGETS = ['latex', 'pdf', 'web', 'book'] as const
 
 export const Theme = entity({
   name: 'Theme',
-  description: '体裁の宣言。組み込み開発者が所有し、解決済み文書より後段でだけ効く',
+  description: 'A declaration of presentation. Owned by an integrator; takes effect only downstream of the resolved document',
   columns: {
     id: z.string().pk(),
     ownerUserId: z.string().ref(User),
     name: z.string(),
     target: z.enum(RENDER_TARGETS),
-    /** 宣言の JSON。形の正本は M4 で定める theme の型。 */
+    /** The declaration JSON. The source of truth for its shape is the theme type defined in M4. */
     declarationJson: z.string(),
   },
 })
 
 export const Artifact = entity({
   name: 'Artifact',
-  description: 'ある版・あるターゲット・あるテーマから生成された出力',
+  description: 'Output generated from a given revision, target, and theme',
   columns: {
     id: z.string().pk(),
     revisionId: z.string().ref(Revision),
     themeId: z.string().ref(Theme),
     target: z.enum(RENDER_TARGETS),
-    /** 実体の所在（オブジェクトストレージのキー）。 */
+    /** Where the content is stored (the object storage key). */
     location: z.string(),
   },
 })
 
 /**
- * 購読。公開サイトを閲覧中のクライアント 1 接続（Context `live-site`）。
- * 永続化しない（storage: in-memory）が、自 domain が所有する entity なので repository が持つ。
+ * Subscription. One connection of a client viewing the live site (Context `live-site`).
+ * Not persisted (storage: in-memory), but since it is an entity owned by this domain, a repository holds it.
  */
 export const Subscription = entity({
   name: 'Subscription',
-  description: '公開サイトの閲覧接続 1 本。版の公開通知を受け取る',
+  description: 'One viewing connection to the live site. Receives notifications of published revisions',
   columns: {
     id: z.string().pk(),
     documentId: z.string().ref(Document),
-    /** 閲覧者が既に取得している版番号。通知された版がこれより新しければ取り直す。 */
+    /** The revision number the viewer has already fetched. If a notified revision is newer, it fetches again. */
     knownRevisionNumber: z.number().int().nullable(),
     connectedAt: z.date(),
   },

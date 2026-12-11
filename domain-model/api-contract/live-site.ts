@@ -1,10 +1,10 @@
 /**
- * 配信と受け入れの契約（docs/domain-model.md §6, §9）。
+ * The delivery and upload contract (docs/domain-model.md §6, §9).
  *
- * 要点:
- *   - **アップロードの単位はセグメント、公開の単位は文書全体の版**。
- *   - 差分は push しない。「版 N が公開された」という無効化通知だけを送り、取得は閲覧者が行う。
- *   - `live-site` が受け取るのはマニフェストと Web 成果物の断片だけで、Block / Node を知らない。
+ * Key points:
+ *   - **The unit of upload is the segment; the unit of publication is a revision of the whole document**.
+ *   - Diffs are not pushed. Only an invalidation notice "revision N was published" is sent; the viewer does the fetching.
+ *   - `live-site` receives only the manifest and fragments of the Web artifact; it does not know Block / Node.
  */
 
 import type { RevisionNumber } from '../resolved/resolved-document.ts'
@@ -23,15 +23,16 @@ export type DocumentManifest = {
   documentId: string
   revision: RevisionNumber
   publishedAt: string
-  /** 文書順に並ぶ。`contentHash` が変わったセグメントだけ取り直せばよい。 */
+  /** In document order. Only segments whose `contentHash` changed need to be refetched. */
   segments: readonly { key: SegmentKey; contentHash: string }[]
 }
 
 /**
- * locale を明示して取得する公開文書の manifest。
+ * The manifest of a published document fetched with an explicit locale.
  *
- * 既存 `DocumentManifest` は単一ロケール配信との互換のため残す。複数ロケールを配信する
- * 側はこの型を使い、閲覧者が暗黙の原文フォールバックを行わないよう選択 locale と翻訳元を返す。
+ * The existing `DocumentManifest` is kept for compatibility with single-locale delivery. The side that
+ * delivers multiple locales uses this type and returns the selected locale and the translated-from locale,
+ * so that the viewer does not perform an implicit fallback to the source text.
  */
 export type LocalizedDocumentManifest = DocumentManifest & {
   sourceLocale: Locale
@@ -41,28 +42,29 @@ export type LocalizedDocumentManifest = DocumentManifest & {
   availableLocales: readonly Locale[]
 }
 
-/** SSE で push するイベント。**差分は含めない**（サーバが持つ状態を増やさないため）。 */
+/** Events pushed over SSE. **They contain no diffs** (so as not to increase the state the server holds). */
 export type LiveEvent =
   | { type: 'revision-published'; documentId: string; revision: RevisionNumber }
   | { type: 'heartbeat' }
 
 /**
- * セグメントのアップロード。
+ * Segment upload.
  *
- * `upserts` は**キー単位の全置換**である。部分マージの規則を持たない
- * （持つと「同じ結果を作る書き方」が複数生まれ、エントロピーが増える）。
+ * `upserts` is **a full replacement per key**. There are no rules for partial merging
+ * (having them would create multiple "ways of writing that produce the same result" and increase entropy).
  *
- * `baseRevision` は楽観ロック（論点 E-1 の確定）。書き手は単一という前提だが、
- * lost update を検出して拒否できるようにこの契約は型に残す。
+ * `baseRevision` is an optimistic lock (settled in open question E-1). The premise is a single writer,
+ * but this contract stays in the type so that a lost update can be detected and rejected.
  *
- * **将来要求（ゼミ形式の共同執筆）との関係**: 複数著者が 1 本を書き、同時に編集できるのは
- * 常に 1 人（編集権の受け渡し）という拡張は、この契約を**壊さずに加算だけ**で満たせる。
- * 入力の形も全置換という規則も変わらず、増えるのは
- *   (1) 編集権を持たない者のアップロードを拒む `editing_right_not_held` エラー 1 種
- *   (2) 編集権そのものを表す entity
- * だけである。編集が直列化されるためマージ規則は依然として不要で、
- * 楽観ロックは「編集権を受け渡した後に、前の保持者が古い版を基準に投げてきた」場合の
- * 検出器としてそのまま働く。詳細は docs/domain-model.md §16。
+ * **Relation to a future requirement (seminar-style co-authoring)**: the extension where multiple authors
+ * write one document and only one can edit at a time (handing over edit rights) can be satisfied
+ * **only by additions, without breaking** this contract. Neither the input shape nor the full-replacement
+ * rule changes; the only additions are
+ *   (1) one error, `editing_right_not_held`, which rejects uploads from someone who does not hold the edit right
+ *   (2) an entity representing the edit right itself
+ * Since edits are serialized, merge rules are still unnecessary, and the optimistic lock keeps working as
+ * a detector for the case "after the edit right was handed over, the previous holder sent an upload based
+ * on an old revision". Details in docs/domain-model.md §16.
  */
 export type UploadSegmentsInput = {
   documentId: string
@@ -76,11 +78,12 @@ export type UploadSegmentsInput = {
 }
 
 /**
- * ローカライズ済みセグメントの受け入れ契約。
+ * The upload contract for localized segments.
  *
- * 既存の単一ロケール upload を壊さない別入口にする。受け取り側は同じ document / revision
- * の原文とこの locale を `validateLocalizedRevisionSnapshot` / `resolveLocalized` へ渡し、
- * ロケール値・翻訳元・構造一致を確定してから版を公開する。
+ * A separate entry point that does not break the existing single-locale upload. The receiving side passes
+ * the source text of the same document / revision and this locale to `validateLocalizedRevisionSnapshot` /
+ * `resolveLocalized`, and publishes the revision after settling the locale value, the translated-from
+ * locale, and the structural match.
  */
 export type UploadLocalizedSegmentsInput = UploadSegmentsInput & {
   sourceLocale: Locale
@@ -89,7 +92,7 @@ export type UploadLocalizedSegmentsInput = UploadSegmentsInput & {
   translatedFromRevision: RevisionNumber | null
 }
 
-/** operation ごとに code を網羅する（docs/error-handling-strategy.md §3）。 */
+/** Enumerates the codes exhaustively per operation (docs/error-handling-strategy.md §3). */
 export type UploadSegmentsError =
   | { code: 'document_not_found' }
   | { code: 'forbidden' }
@@ -106,11 +109,11 @@ export type UploadSegmentsError =
   | { code: 'internal_error' }
 
 /**
- * ローカライズ入口固有の受け入れ失敗。通常の upload error に加えて返し得る。
+ * Upload failures specific to the localization entry point. May be returned in addition to the usual upload errors.
  *
- * `LocalizationValidationError` をそのまま含めることで、外部 JSON の locale 形式エラーと、
- * source locale 不在・重複・翻訳元の循環／不明・文書／版同一性不整合・構造ドリフトを
- * 受け入れ契約から漏らさない。
+ * Including `LocalizationValidationError` as is keeps the upload contract from leaking locale format errors
+ * in external JSON, a missing or duplicate source locale, a cyclic or unknown translated-from locale,
+ * document / revision identity mismatches, and structural drift.
  */
 export type UploadLocalizedSegmentsError =
   | UploadSegmentsError
@@ -122,23 +125,23 @@ export type GetManifestError =
   | { code: 'not_published' }
   | { code: 'internal_error' }
 
-/** 公開サイトで locale を選んで manifest を取得する要求。 */
+/** A request to fetch a manifest on the live site with a selected locale. */
 export type GetLocalizedManifestInput = { documentId: string; locale: Locale }
 
-/** locale 指定 manifest 要求の HTTP 境界検査。throw せず Result を返す。 */
+/** HTTP boundary validation of a locale-specific manifest request. Returns a Result instead of throwing. */
 export const parseGetLocalizedManifestInput = (
   value: unknown,
 ): Result<GetLocalizedManifestInput, LocalizationValidationError> => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return err({
       code: 'localization_validation_error',
-      issues: [{ path: '', message: '要求はオブジェクトでなければならない' }],
+      issues: [{ path: '', message: 'the request must be an object' }],
     })
   }
   const input = value as { documentId?: unknown; locale?: unknown }
   const issues: ValidationIssue[] = []
   if (typeof input.documentId !== 'string' || input.documentId.length === 0) {
-    issues.push({ path: 'documentId', message: 'documentId は空でない文字列でなければならない' })
+    issues.push({ path: 'documentId', message: 'documentId must be a non-empty string' })
   }
   const locale = localeRuntimeSchema.safeParse(input.locale)
   if (!locale.success) {
@@ -150,7 +153,7 @@ export const parseGetLocalizedManifestInput = (
   return ok({ documentId: input.documentId as string, locale: locale.data })
 }
 
-/** locale 指定 manifest の失敗。暗黙の原文フォールバックは含めない。 */
+/** Failures of a locale-specific manifest. No implicit fallback to the source text is included. */
 export type GetLocalizedManifestError =
   | GetManifestError
   | MissingTranslationError

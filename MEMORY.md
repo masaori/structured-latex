@@ -1,153 +1,154 @@
-# MEMORY（structured-latex）
+# MEMORY (structured-latex)
 
-引き継ぎメモ。次回やること・未解決問題・完了済み作業を書く。
+Handover notes. They record next steps, open problems, and completed work.
 
-## 次回やること
+## Next steps
 
-1. **M3（レンダリングコアと LaTeX / PDF 出力）**へ。
-   `resolve` の出力から `.tex` を組み、tectonic で PDF まで通す。
-   数式が LaTeX ∩ KaTeX の共通部分集合であることの機械検査（論点 D-1）もここで実装する。
-   いま各プロジェクトの `tools/build-latex.ts` が独立に持っている変換規則を、システム側の
-   出力器へ寄せるのが目的（同じ規則が 2 度書かれている状態は F9 と同型）。
-   出力器を置く先はシステム内である。静的HTMLの既定UIは `renderers/html/` へ集約済みなので、
-   LaTeX 出力器も同じくシステム側へ置く。KaTeX側の描画実績は各論文の
-   `tools/build-html.ts` を一次情報として設計できる。
-2. 移行時に各プロジェクトから上がったシステム側の不足（下記「未解決問題」）を、
-   実例が 2 件以上そろった段で入れる。
+1. Move on to **M3 (rendering core and LaTeX / PDF output)**.
+   Build `.tex` from the output of `resolve` and take it all the way to PDF with tectonic.
+   The mechanical check that math is within the common subset of LaTeX ∩ KaTeX (open question D-1) is also implemented here.
+   The goal is to move the conversion rules that each project's `tools/build-latex.ts` currently holds independently into a
+   system-side renderer (the same rules being written twice is the same shape of problem as F9).
+   The renderer goes inside the system. The default UI for static HTML has already been consolidated into `renderers/html/`, so
+   the LaTeX renderer also goes on the system side. For the KaTeX rendering track record, each paper's
+   `tools/build-html.ts` can be used as the primary source for the design.
+2. Add the system-side gaps raised by each project during migration (see "Open problems" below)
+   once there are 2 or more concrete instances.
 
-## 未解決問題
+## Open problems
 
-- **移行時に各プロジェクトから上がったシステム側の不足**（いずれも回避策があり、移行は完了している）:
-  - `HeadingBlock` がプロジェクト固有メタデータ `M` を受け取らない。見出し固有のメタデータを持つ
-    プロジェクトはそのままでは移行できない（Ising は情報が復元可能だったので落とせた）。
-  - 「見出しにメタデータを書くと型で落ちる」を利用者側が `never` の交差で書いている
-    （integrable-lattice）。ファクトリが合成すれば各利用者の細工が消える。
-  - `Origin.ordinal` が必須。ノートは通し番号を持たないのが自然。
-  - `Origin.ordinal` の「正の整数」制約が型に無い（実行時検査のみ）。移行前の Ising は型で落としていた。
-- **資産（画像ファイル）の受け入れと配信が未設計。** 正本は `assetKey` だけを持ち、実体への解決は
-  ターゲットごとの資産解決器が担う、というところまで決めた（domain-model.md §7.5）。
-  実際の受け入れ経路とストレージは M5 / M7 で決める。
+- **System-side gaps raised by each project during migration** (each has a workaround, and the migration is complete):
+  - `HeadingBlock` does not accept project-specific metadata `M`. Projects with heading-specific metadata
+    cannot be migrated as is (Ising could drop it because the information was recoverable).
+  - "Writing metadata on a heading fails the type check" is written by the consumer with an intersection with `never`
+    (integrable-lattice). If the factory composed this, each consumer's workaround would disappear.
+  - `Origin.ordinal` is required. It is natural for notes not to have a sequence number.
+  - The "positive integer" constraint on `Origin.ordinal` is not in the type (runtime check only). Ising before migration caught it with types.
+- **Ingestion and delivery of assets (image files) are not designed.** What has been decided is that the source of truth holds only `assetKey`, and
+  resolving it to the actual file is the job of a per-target asset resolver (domain-model.md §7.5).
+  The actual ingestion path and storage will be decided in M5 / M7.
 
-## 完了済み
+## Done
 
-- 2026-12-05: `masaori/math` のリポジトリ直下 `structured-latex/` から、このリポジトリへ履歴ごと切り出した（`git subtree split`。木は `masaori/math` ad49aed7e の `structured-latex/` と一致する）。`masaori/math` はこのリポジトリを submodule としてコミットを固定して読む。あわせて、`npm run check` を main への push と pull request で回す Actions（`.github/workflows/check.yml`）と、`node_modules/` を無視する `.gitignore` を置いた。
-- 2026-11-25: zod を 3.25.76 から 4.6.6 へ上げた（巨大な配列の検証で検証の失敗を際限なく溜めてメモリを使い切る脆弱性 GHSA-mrhx-c7xc-m3w5 の修正版）。システムと全論文の `package.json`・lockfile を揃え、`@masaori/zod-to-entity-definitions` は zod 4 を受け付ける 1.4.0 にした。zod 4 で消えた `invalid_type_error` は `error` に置き換えた（定理型ブロックの `standing` の誤用の文言）。
-- 2026-11-01: 代表の依頼で、ブロック種別に概要 `overview`（文書や章のゴールと組み立てを示す案内。主張も定義もしない）を足し、各論文の出力器（HTML の見出し語、LaTeX の `\newtheorem{overview}`・`\crefname`）を全部対応させた。あわせて章番号の振り出しを宣言できるようにした。解決器の採番方針は深さごとの振り出し `headingStartNumbers`（0 か 1）を持ち、各論文の出力器向けには `renderers/chapter-numbering.ts`（HTML の章番号と LaTeX のカウンタの初期値を同じ宣言から作る）を置いた。最初の利用者は複素行列版イジングの論文（第 0 章から）。
+- 2026-12-11: Published as open source in English, at the maintainer's request. Translated every document, comment, test name, and error / CLI message into English, and added the MIT license (`LICENSE`). Changes that consumers see when they move their pin: generated files (`labels.generated.ts`, `document.generated.ts`) now have English header comments, so consumers must regenerate them; the type-level duplicate keys are now `__duplicate_block_id` / `__duplicate_label` / `__duplicate_note_id`; and the reader-facing strings of the HTML default UI are now chosen by the consumer (`renderers/html/ui-text.ts`: `DEFAULT_UI_TEXT.en` is the default, `DEFAULT_UI_TEXT.ja` reproduces the previous Japanese output). The example project now declares `sourceLocale: 'en'` (`examples/minimal-document/locales.config.ts`).
+- 2026-12-05: Split this repository, with its history, out of `structured-latex/` at the root of the `masaori/math` repository (`git subtree split`; the tree matches `structured-latex/` at `masaori/math` ad49aed7e). `masaori/math` reads this repository as a submodule pinned to a commit. Also added Actions (`.github/workflows/check.yml`) that run `npm run check` on pushes to main and on pull requests, and a `.gitignore` that ignores `node_modules/`.
+- 2026-11-25: Upgraded zod from 3.25.76 to 4.6.6 (the fix for GHSA-mrhx-c7xc-m3w5, a vulnerability in which validating a huge array accumulates validation failures without limit and exhausts memory). Aligned the `package.json` and lockfiles of the system and all papers, and moved `@masaori/zod-to-entity-definitions` to 1.4.0, which accepts zod 4. Replaced `invalid_type_error`, which was removed in zod 4, with `error` (the message for misuse of `standing` on theorem-like blocks).
+- 2026-11-01: At the maintainer's request, added the block kind overview `overview` (a guide that shows the goal and organization of a document or chapter; it neither claims nor defines anything), and updated every paper's renderer to support it (HTML heading words; LaTeX `\newtheorem{overview}` and `\crefname`). Also made it possible to declare the starting chapter number. The resolver's numbering policy has per-depth starting numbers `headingStartNumbers` (0 or 1), and for each paper's renderer `renderers/chapter-numbering.ts` was added (it produces the HTML chapter numbers and the initial value of the LaTeX counter from the same declaration). The first consumer is the complex-matrix version of the Ising paper (starting from chapter 0).
 
-- 2026-10-31: 図式ノード `diagram`（枠・箱・矢印。箱の位置は著者が格子で与える）を語彙に足した。
-  幾何は `renderers/diagram/layout.ts` の 1 か所で計算し、HTML（`renderers/html/diagram.ts`、SVG と重ねた HTML の題）と
-  LaTeX（`renderers/latex/diagram.ts`、TikZ）が共有する。依存方向の検査に `renderers/` を加えた。
-  ほかの論文の出力器は、図式ノードを見ると明示的にエラーにする（まだ描かない）。
+- 2026-10-31: Added the diagram node `diagram` (groups, boxes, edges; the author gives box positions on a grid) to the vocabulary.
+  The geometry is computed in one place, `renderers/diagram/layout.ts`, and is shared by HTML (`renderers/html/diagram.ts`, SVG with HTML titles overlaid) and
+  LaTeX (`renderers/latex/diagram.ts`, TikZ). Added `renderers/` to the dependency direction check.
+  The other papers' renderers explicitly raise an error when they see a diagram node (they do not draw it yet).
 
-- **千ブロックを超える文書のラベル収集**（2026-10-04）。
-  可算二次元イジングの本文が1,003ブロックとなり、ラベル列を作る `LabelsOf` の一要素ずつの再帰が
-  TypeScript の展開上限へ達した。二要素ずつ処理し、末尾には一要素の再帰も残して、
-  既知の先頭を持つ可変長タプルのラベルも保持する。1,003・1,004ブロックの末尾重複、
-  空のラベル列、複数ラベル、蓄積済みのラベルの順序と可変長タプルの検出を回帰対象へ加えた。
-  生成物・型・依存方向の検査、実行時80件、負テスト25ケースの正常・誤りの対が通過した。
-  可変長タプルのラベル保持と重複検出の独立型検査も通過した。
+- **Label collection for documents with more than a thousand blocks** (2026-10-04).
+  The main text of the countable two-dimensional Ising paper reached 1,003 blocks, and the one-element-at-a-time recursion of `LabelsOf`, which builds the label sequence,
+  hit TypeScript's expansion limit. It now processes two elements at a time, keeps a one-element recursion for the tail,
+  and also keeps the labels of variadic tuples with a known head. Added to the regression targets: duplicates at the end of 1,003 and 1,004 blocks,
+  empty label sequences, multiple labels, the order of accumulated labels, and detection of variadic tuples.
+  The generated files, type, and dependency direction checks, 80 runtime tests, and the pass/fail pairs of 25 negative type test cases passed.
+  The independent type checks for keeping labels of variadic tuples and for duplicate detection also passed.
 
-- **1,000 件を含む識別子の重複検査**（2026-10-03）。
-  可算二次元イジングの本文970ブロックと30ノートの連結で、`FindDuplicate` の一要素ずつの再帰が
-  TypeScript の展開上限へ達した。二要素を順に照合してから再帰する形へ変え、最初に重複した値を
-  返す意味を保った。1,003件・1,004件について、正常入力の通過と末尾重複の拒否を対で確認した。
-  同じ二要素内、二要素の組をまたぐ場合、既出集合を指定した場合も検査する。型検査を省く変更ではない。
-  生成物・型・依存方向の検査、実行時80件、負テスト23ケースの正常・誤りの対がすべて通過した。
-  負テストは終了コード143による中断後、単独実行で全ケースを再検査した。
+- **Duplicate check for identifiers including 1,000 items** (2026-10-03).
+  Concatenating the 970 blocks and 30 notes of the countable two-dimensional Ising main text made the one-element-at-a-time recursion of `FindDuplicate`
+  hit TypeScript's expansion limit. Changed it to compare two elements in turn before recursing, keeping the meaning of returning the first
+  duplicated value. For 1,003 and 1,004 items, confirmed in pairs that valid input passes and a duplicate at the end is rejected.
+  Also checks duplicates within the same pair, across pairs, and with a given set of already-seen values. This is not a change that skips type checking.
+  The generated files, type, and dependency direction checks, 80 runtime tests, and the pass/fail pairs of 23 negative type test cases all passed.
+  The negative type tests were interrupted with exit code 143, after which all cases were rechecked by running them individually.
 
-- **節・要素グループ・主要要素を第一級の入力構造として追加**（2026-08-22）。
-  - `DocumentStructure → Section → ElementGroup` の木で章立て、所属、グループ内部の主従を明示する。
-    グループの中心 `focus` は定理・主張・定義を受け入れ、節の `primary` 所属との組合せから
-    主定理・主な主張・主な定義を導出する。既存の `standing` は平坦な文書の互換入力として残した。
-  - `compileDocumentStructure` は既存のセグメント契約へ渡すブロック列と所属索引を同時に作り、
-    複数所属、構造 ID 重複、節の深さ超過を Result で拒否する。外部入力の実行時検証も追加した。
-  - HTML 既定UIに、明示された所属だけから主要要素を取得し、「主な定義」と「主定理・主張」を
-    節冒頭へ分けて表示するレンダラーを追加した。
-  - 巨大文書は章ごとの `defineSection` で型を確定できる。codegen は `Section[]` /
-    `DocumentStructure` の default export を直接読み、実行時と型レベルの双方でブロック列へ平坦化するため、
-    構造を正本にしても文書全体の ID・ラベル検査を維持する。
+- **Added sections, element groups, and primary elements as first-class input structures** (2026-08-22).
+  - A tree of `DocumentStructure → Section → ElementGroup` makes the chapter structure, membership, and primary vs. supporting within a group explicit.
+    The group's focus `focus` accepts a theorem, claim, or definition, and from its combination with the section's `primary` membership,
+    the main theorem, main claim, or main definition is derived. The existing `standing` was kept as the compatibility input for flat documents.
+  - `compileDocumentStructure` produces, at the same time, the block sequence passed to the existing segment contract and the membership index, and
+    rejects multiple memberships, duplicate structure IDs, and excessive section depth with Result. Runtime validation of external input was also added.
+  - Added to the HTML default UI a renderer that takes primary elements only from explicit memberships and shows "main definitions" and "main theorems and claims"
+    separately at the start of the section.
+  - Huge documents can fix their types per chapter with `defineSection`. codegen reads the default export of `Section[]` /
+    `DocumentStructure` directly and flattens it into a block sequence both at runtime and at the type level, so
+    the ID and label checks over the whole document are kept even with the structure as the source of truth.
 
-- **主定理 / サブ定理の区分を入力言語へ入れた**（2026-08-17）。
-  - `theorem` / `claim` にだけ `standing: 'mainTheorem' | 'subTheorem'` を宣言できる。宣言が
-    無ければサブ定理（`DEFAULT_THEOREM_STANDING`）。定義・注意・ノート・見出し・図表に書くと
-    型検査（`standing?: never`）と実行時検証（種別ごとに割ったスキーマ。`passthrough` でも効く）で落ちる。
-  - 身分は意味なので `ResolvedTheoremLike.standing` まで運び、プロジェクト固有メタデータ `meta`
-    には入れない。翻訳では変えられない（`localized-revision.ts` が構造として照合する）。
-  - HTML の既定UIは `renderers/html/theorem-standing.ts`。見出しの冒頭に主定理を列挙し、
-    サブ定理を `details` / `summary` で既定折りたたみにする（JavaScript 非依存）。
-    定義・注意は身分を持たないので折りたたまない。LaTeX / PDF の出力は変わらない。
-  - 最初の利用者は `exact-solution-of-2d-ising-model-lambda`（各章の到達点 17 件へ印を付けた）。
+- **Added the main theorem / sub-theorem distinction to the input language** (2026-08-17).
+  - Only `theorem` / `claim` can declare `standing: 'mainTheorem' | 'subTheorem'`. Without a declaration,
+    it is a sub-theorem (`DEFAULT_THEOREM_STANDING`). Writing it on a definition, remark, note, heading, or figure fails
+    the type check (`standing?: never`) and runtime validation (schemas split per kind; effective even with `passthrough`).
+  - Standing is semantics, so it is carried all the way to `ResolvedTheoremLike.standing` and is not put into the project-specific metadata `meta`.
+    It cannot be changed in a translation (`localized-revision.ts` checks it as structure).
+  - The HTML default UI is `renderers/html/theorem-standing.ts`. It lists main theorems at the start of each heading and
+    collapses sub-theorems by default with `details` / `summary` (no JavaScript dependency).
+    Definitions and remarks have no standing, so they are not collapsed. The LaTeX / PDF output does not change.
+  - The first consumer is `exact-solution-of-2d-ising-model-lambda` (marked the 17 results reached in each chapter).
 
-- **ローカライズを第一級のドメイン概念として実装**（2026-08-01）。
-  - 文書・ブロック ID・ラベル・数式・参照先・画像資産キーはロケール中立、題名・本文・参照表示・
-    引用注記・画像代替文はロケール固有として分離した。`LocalizedRevisionSnapshot` は原文ロケール、
-    利用可能ロケール、翻訳元ロケールと翻訳元版を保持する。
-  - 原文の存在、正準 BCP 47 表記、ロケール重複、翻訳系の循環、翻訳元の版不一致、共有構造の
-    ドリフトを実行時検査で拒否する。原文は日本語 1 ロケールへ自動適合するため、既存プロジェクトの
-    入力形式を変更しない。
-  - 局所化した解決器、ライブプレビュー／公開サイト API、`DocumentLocale`・`Translation` 実体、
-    任意の `locales.config.ts` を読む生成器と負テストを追加した。翻訳本文は追加していない。
-  - 設計判断、不変条件、利用例、移行方法は README と domain model 文書へ記録。システム本体および
-    Ising・可解格子の既存単一ロケール検証を通した。
-- **M0**: テンプレート（software-development-docs-template）から `docs/` を複製、README、milestones。
-- **M1**: [docs/domain-model.md](./docs/domain-model.md)。境界づけられた文脈は 2 つ（`document` / `live-site`）。
-  集約ルートは文書と公開サイト。3 つの設計判断（正本は意味だけを持つ／体裁は宣言と閉じたスロットに
-  限って開く／アップロードはセグメント単位・確定と配信は文書全体の版単位）。
-  **依頼者の承認により 5 論点すべて確定**（A-3 / B-2 / C-2 / D-1 / E-1）。
-- **M2**: 入力契約の確定と実装。
-  - **名称を `structured-latex` に変更**（旧 `structured-latex-renderer`）。ドメインモデルが中心で、
-    レンダラーはその上に載るモジュール、という整理を依頼者と確定した。
-  - **入力言語の正本はこのシステムが 1 つだけ持つ**ことを確定し、既存 3 プロジェクトを移行した。
-  - 実装: `domain-model/structured-text/`（L1）、`domain-model/resolved/`（L3）、
-    `domain-model/entities/` + `api-contract/`（L2）、`codegen/structured-text-index/`（ラベル型・
-    文書集約モジュールの生成器）、`codegen/entity-definitions/`（ER 定義の生成器）、
-    `examples/minimal-document/`（実証対象）、`tools/`（負テスト・依存方向検査）。
-  - **図表を語彙に追加**: `figure` ブロック（名前を持ち・指され・数えられるのでブロック）と
-    `image` ノード（参照も番号も持たない挿絵用）。キャプションはノード列（ノートではない。
-    ノートにすると出版物から消えるため）。画像の実体は `assetKey` で参照し、ターゲットごとに解決する。
-  - **「LaTeX を正本にしてレンダー時にパースする」案は不採用**（domain-model.md §7.5 に根拠）。
-    LaTeX を書き味として使う要求は、正本ではなく入力経路で満たす（§16.2 に将来要求として記録）。
-  - 先行実装から意図的に変えた点: 文書順のキーをファイル名から切り離した／`defineBlocks` は
-    実行時に throw しない（検証は 1 か所へ集約し Result で返す）／由来（`origin`）を任意にした／
-    `ResolveError` に 3 種を追加した（I1 の取りこぼしを埋めた）。
-  - **入力言語の 3 重定義を解消した**（M2 の一部として実施）。
+- **Implemented localization as a first-class domain concept** (2026-08-01).
+  - Separated the locale-neutral parts (document, block IDs, labels, math, reference targets, image asset keys) from the locale-specific parts
+    (titles, body text, reference display text, citation annotations, image alt text). `LocalizedRevisionSnapshot` holds the source locale,
+    the available locales, and the translated-from locale and translated-from revision.
+  - Runtime checks reject a missing source text, non-canonical BCP 47 notation, duplicate locales, cycles in the translation chain, mismatched translated-from revisions, and drift of the shared
+    structure. The source text automatically fits a single Japanese locale, so the input format of existing projects
+    does not change.
+  - Added the localized resolver, the live preview / live site APIs, the `DocumentLocale` and `Translation` entities,
+    a generator that reads an optional `locales.config.ts`, and negative type tests. No translated text was added.
+  - Recorded the design decisions, invariants, usage examples, and migration method in the README and the domain model document. Passed the existing single-locale
+    verification of the system itself and of Ising and the integrable lattice.
+- **M0**: Copied `docs/` from the template (software-development-docs-template), README, milestones.
+- **M1**: [docs/domain-model.md](./docs/domain-model.md). There are 2 bounded contexts (`document` / `live-site`).
+  The aggregate roots are the document and the live site. 3 design decisions (the source of truth holds only semantics / presentation is opened only through
+  declarations and closed slots / uploads are per segment, while commit and delivery are per revision of the whole document).
+  **All 5 open questions are settled by the requester's approval** (A-3 / B-2 / C-2 / D-1 / E-1).
+- **M2**: Settling and implementing the input contract.
+  - **Renamed to `structured-latex`** (formerly `structured-latex-renderer`). Settled with the requester the framing that the domain model is at the center and
+    the renderers are modules on top of it.
+  - Settled that **this system alone owns the single source of truth for the input language**, and migrated the 3 existing projects.
+  - Implementation: `domain-model/structured-text/` (L1), `domain-model/resolved/` (L3),
+    `domain-model/entities/` + `api-contract/` (L2), `codegen/structured-text-index/` (generator for label types and the
+    document aggregate module), `codegen/entity-definitions/` (generator for ER definitions),
+    `examples/minimal-document/` (the demonstration subject), `tools/` (negative type tests, dependency direction check).
+  - **Added figures to the vocabulary**: the `figure` block (a block, because it has a name, is pointed to, and is counted) and
+    the `image` node (for illustrations, with no reference and no number). The caption is a node sequence (not a note,
+    because a note would disappear from publications). The actual image is referenced by `assetKey` and resolved per target.
+  - **The proposal "make LaTeX the source of truth and parse it at render time" was rejected** (rationale in domain-model.md §7.5).
+    The requirement to use LaTeX for its writing feel is satisfied by an input path, not by the source of truth (recorded as a future requirement in §16.2).
+  - Intentional changes from the predecessor implementation: decoupled the document order key from file names / `defineBlocks`
+    does not throw at runtime (validation is consolidated in one place and returns a Result) / made the origin (`origin`) optional /
+    added 3 kinds to `ResolveError` (filling what I1 missed).
+  - **Eliminated the triple definition of the input language** (done as part of M2).
     `exact-solution-of-2d-ising-model` / `integrable-lattice` / `realtime-web-preview`
-    （当時のトップレベルアプリ。現在は `structured-latex/live-preview/`）の 3 つが
-    システムを使う側になり、各プロジェクトの `schema.ts` は「生成された Label を受け取り、
-    固有メタデータを宣言し、ファクトリを具体化する」だけの入口になった。
-    検証: Ising 300 ブロック・252 ラベル・1853 参照、可解格子 32 ブロック・26 ラベル・27 参照が
-    移行前後で一致し、content の差分は由来フィールドの書き換え以外に残差ゼロ。
-    プレビューは移行後の Ising 本文を実際に読めることを疎通で確認（300 ブロック・38 ノート、
-    プロジェクト固有メタデータも保持）。
-  - **`createRuntimeSchema` に `unknownBlockMeta` を足した**。語彙を所有しない読み手（汎用ビューア）が
-    未知のメタデータを落とさずに通せる。これによりプレビュー側にあった「許可キー名を設定で渡す」
-    チャネル（env / CLI / API レスポンス）を丸ごと削除できた。
-  - **将来要求を記録**: ゼミ形式の共同執筆（編集権の受け渡し。E-1 の楽観ロックと全置換の契約を
-    壊さずに加算だけで満たせることを §16.1 に示した）、LaTeX 入力経路（§16.2）。
-- **廃止済みリアルタイム Web プレビューを削除し、静的HTMLの既定UIを共有化した**（2026-08-15）。
-  - **寛容な解決 `resolveTolerantly` をシステムに置いた**（`domain-model/resolved/resolve.ts`）。
-    「解決済み文書 + 迷子ノート + 診断リスト」を返し、壊れていても文書を返す。
-    厳格な `resolve` は同じ実装を通したうえで診断を 1 件のエラーへ畳むだけになった。
-    → これで **F9（ラベル解決が 2 度、独立に実装されている）は解消**。解決の実装はこの 1 ファイルだけ。
-  - 先行実装から意図的に変えた 1 点: 迷子ノートの本文も解決する（以前は読み飛ばしていた）。
-    そのため「迷子かつ本文に未解決参照を含むノート」で `resolve` が返す種別が
-    `orphan_note` → `unresolved_reference` に変わる。検出漏れが減る方向なので採用し、
-    `domain-model/resolved/resolve.test.ts` に回帰テストを置いた。
-  - 廃止済みアプリ本体、その専用API契約、CI、起動手順を削除した。追跡ファイルは git 履歴から復元可能、
-    `node_modules` とビルド生成物は再生成可能である。
-  - 共有コンパイラ設定は、システム自身と各プロジェクトの構造化テキストが継承する。
-  - 各論文の静的HTML生成器が共有する章ナビゲーションを `renderers/html/` へ追加した。
-    PC は見出しレベルどおりの追従型サイドツリー、
-    モバイルは最上位見出しだけの追従型横スクロールタブを固定表示し、どちらもリンクから本文へ移動する。
-    見出し木と最上位祖先の判定には単体テストを置いた。
-  - **M5 / M6 は完了していない**。位置づけは [docs/milestones.md](./docs/milestones.md) の現在地を見る。
-- **スマートフォン幅の目次を、最上位だけの横並びタブからハンバーガー + 全階層パネルへ変えた**（2026-09-05）。
-  - 以前はモバイルだけ `roots.map` で最上位見出しを横並びに出しており、節・小節へ直接移動できなかった。
-    いまは PC と同じ木（`renderTree(roots)`）をパネルに出し、ハンバーガーの `button` で開閉する。
-  - `button` は `aria-expanded` / `aria-controls` を持ち、Escape・項目の選択・目次の外側の操作・
-    画面幅が広がったときに閉じる。閉じている間は現在地の見出し名をバーへ出す。
-  - 実画面で確認した（幅 390px の枠に読み込み、開閉・入れ子項目からの移動・Escape・外側操作・
-    スクロール追従を確認）。静的な検証は `scripts/verify-structured-latex-mobile-toc-artifacts.sh`
-    にあり、`--published` で公開済み HTML 全件も検査できる。
-  - 共有レンダラーの単体テストは CI で一度も走っていなかったので、`structured-latex check` の
-    ワークフローへシステム側の `npm run check` を足した。
+    (a top-level app at the time; now `structured-latex/live-preview/`) all became
+    consumers of the system, and each project's `schema.ts` became just an entry point that "receives the generated Label,
+    declares its own metadata, and instantiates the factory".
+    Verification: Ising with 300 blocks, 252 labels, and 1853 references, and the integrable lattice with 32 blocks, 26 labels, and 27 references,
+    matched before and after migration, and the content diff had zero residue other than rewrites of the origin field.
+    Confirmed end to end that the preview could actually read the migrated Ising text (300 blocks, 38 notes,
+    project-specific metadata also preserved).
+  - **Added `unknownBlockMeta` to `createRuntimeSchema`.** A reader that does not own the vocabulary (a generic viewer) can
+    pass unknown metadata through without dropping it. This made it possible to delete entirely the channel on the preview side that
+    "passes the allowed key names through settings" (env / CLI / API response).
+  - **Recorded future requirements**: seminar-style co-authoring (handing over edit rights; §16.1 shows that it can be satisfied purely additively
+    without breaking E-1's optimistic locking and full-replacement contract), and the LaTeX input path (§16.2).
+- **Deleted the retired real-time web preview and shared the default UI for static HTML** (2026-08-15).
+  - **Placed the tolerant resolution `resolveTolerantly` in the system** (`domain-model/resolved/resolve.ts`).
+    It returns "resolved document + orphan notes + list of diagnostics", and returns the document even when it is broken.
+    The strict `resolve` now just goes through the same implementation and folds the diagnostics into a single error.
+    → With this, **F9 (label resolution implemented twice, independently) is resolved**. This one file is the only implementation of resolution.
+  - The one intentional change from the predecessor implementation: the body text of orphan notes is also resolved (it used to be skipped).
+    As a result, for "a note that is orphaned and whose body contains an unresolved reference", the kind returned by `resolve` changes from
+    `orphan_note` to `unresolved_reference`. This reduces missed detections, so it was adopted, and
+    a regression test was put in `domain-model/resolved/resolve.test.ts`.
+  - Deleted the retired app itself, its dedicated API contract, CI, and startup instructions. Tracked files can be restored from git history,
+    and `node_modules` and build outputs can be regenerated.
+  - The shared compiler settings are inherited by the system itself and by each project's structured text.
+  - Added to `renderers/html/` the chapter navigation shared by each paper's static HTML generator.
+    On PC, a sticky side tree following the heading levels;
+    on mobile, a fixed sticky horizontally scrolling tab bar with only the top-level headings. In both, links jump to the body text.
+    Unit tests were added for the heading tree and the determination of the top-level ancestor.
+  - **M5 / M6 are not done.** For their position, see the current position in [docs/milestones.md](./docs/milestones.md).
+- **Changed the table of contents at smartphone width from top-level-only horizontal tabs to a hamburger + all-levels panel** (2026-09-05).
+  - Previously, only on mobile, `roots.map` showed the top-level headings side by side, and you could not jump directly to sections or subsections.
+    Now the same tree as on PC (`renderTree(roots)`) is shown in a panel, opened and closed by a hamburger `button`.
+  - The `button` has `aria-expanded` / `aria-controls`, and the panel closes on Escape, on selecting an item, on interaction outside the table of contents, and
+    when the screen becomes wider. While closed, the name of the current heading is shown in the bar.
+  - Confirmed on an actual screen (loaded in a 390px-wide frame; confirmed opening and closing, jumping from nested items, Escape, interaction outside, and
+    scroll tracking). The static verification is in `scripts/verify-structured-latex-mobile-toc-artifacts.sh`,
+    and with `--published` it can also check all published HTML.
+  - The shared renderer's unit tests had never run in CI, so the system-side `npm run check` was added to the
+    `structured-latex check` workflow.

@@ -1,11 +1,11 @@
 {
-  // 型検査の水準の**正本**。このシステム自身（tsconfig.json）と、システムを使う各プロジェクトの
-  // 構造化テキスト（<project>/structured-latex/tsconfig.json）が、すべてこれを継承する。
-  // 水準を 1 か所に置くのは、同じ strict の宣言を複数箇所で二重管理しないためである。
+  // The **source of truth** for the type-checking level. This system itself (tsconfig.json) and the structured text
+  // of each project that uses the system (<project>/structured-latex/tsconfig.json) all inherit it.
+  // The level is kept in one place so that the same strict settings are not maintained in several places.
   //
-  // ここに置いてよいのは「どの利用者にも同じであるべき水準」だけで、
-  // module / moduleResolution / lib / types / noEmit のような**実行環境ごとに異なる設定は
-  // 継承側が宣言する**（backend は NodeNext、frontend は bundler、システムは noEmit）。
+  // Only "levels that should be the same for every consumer" belong here;
+  // **settings that differ per runtime environment**, such as module / moduleResolution / lib / types / noEmit,
+  // **are declared by the inheriting side** (NodeNext for the backend, bundler for the frontend, noEmit for the system).
   "compilerOptions": {
     "target": "ES2022",
     "strict": true,
@@ -18,13 +18,13 @@
     "isolatedModules": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
-    // システムは dist を持たず、相対 import を実行時に解決できる `.ts` 拡張子で書く
-    // （Node 22.18+ の型ストリップでそのまま実行するため）。それを読む側にも同じ許可が要る。
+    // The system has no dist and writes relative imports with the `.ts` extension so they resolve at runtime
+    // (because it runs directly via Node 22.18+ type stripping). Whoever reads it needs the same permission.
     "allowImportingTsExtensions": true,
-    // 上の許可は `noEmit` かこれのどちらかが無いと使えない。emit する利用者
-    // 将来の emit を行う利用者も `.ts` を含むシステムを import できるように、
-    // 「emit 時は `.ts` → `.js` へ書き換える」こちらを既定にしておく。
-    // noEmit の利用者（システム自身・各プロジェクトの構造化テキスト）では単に働かない。
+    // The permission above cannot be used without either `noEmit` or this option.
+    // So that consumers that emit (now or in the future) can also import the system, which contains `.ts` files,
+    // this one ("rewrite `.ts` to `.js` when emitting") is the default.
+    // For noEmit consumers (the system itself and each project's structured text) it simply has no effect.
     "rewriteRelativeImportExtensions": true
   }
 }

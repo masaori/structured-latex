@@ -7,16 +7,16 @@ export default defineBlocks([
     kind: 'heading',
     level: 1,
     labels: ['sec:introduction'],
-    title: { text: 'はじめに' },
+    title: { text: 'Introduction' },
   },
   {
     id: 'intro_definition_lattice',
     kind: 'definition',
     labels: ['def:lattice'],
-    title: { text: '格子' },
+    title: { text: 'Lattice' },
     habitat: 'countable',
     statement: [
-      paragraph(['整数の組の集合 ', math(String.raw`\mathbb{Z}^2`), ' を格子と呼ぶ。']),
+      paragraph(['The set of pairs of integers ', math(String.raw`\mathbb{Z}^2`), ' is called the lattice.']),
     ],
   },
 ])

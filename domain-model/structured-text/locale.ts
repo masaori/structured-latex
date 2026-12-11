@@ -1,14 +1,15 @@
 /**
- * L1（入力言語）: 文書を読ませる言語タグ。
+ * L1 (input language): the language tag in which a document is read.
  *
- * `Locale` は翻訳された文言の属性ではなく、同じ文書構造をどの言語で読ませるかを
- * 指すドメイン上の値である。値域は BCP 47 の言語タグとして実用上必要な部分集合に
- * 限る。すなわち、先頭に言語サブタグを置き、必要なら `-` 区切りで script / region /
- * variant 相当のサブタグを続ける。空文字列、空サブタグ、空白を含む値は受け入れない。
+ * `Locale` is not an attribute of translated wording but a domain value that says in which
+ * language the same document structure is read. Its range is limited to the subset of BCP 47
+ * language tags needed in practice: a language subtag first, optionally followed by
+ * `-`-separated subtags corresponding to script / region / variant. Empty strings, empty
+ * subtags, and values containing whitespace are not accepted.
  *
- * TypeScript の `string` だけでは JSON 境界の値域を表せないので、境界では必ず
- * `localeRuntimeSchema` を通す。リテラル型を使う著者側の利便性を損なわないため、
- * 型そのものを branded string にはしない。
+ * TypeScript's `string` alone cannot express the range at the JSON boundary, so at the boundary
+ * values always go through `localeRuntimeSchema`. To keep the convenience of literal types for
+ * authors, the type itself is not made a branded string.
  */
 
 import { z } from 'zod'
@@ -16,18 +17,18 @@ import { z } from 'zod'
 export type Locale = string
 
 /**
- * BCP 47 のうち、このモデルが必要とする language[-subtag...] の形。
+ * The language[-subtag...] form of BCP 47 that this model needs.
  *
- * private-use 専用タグ（`x-...`）や grandfathered tag は、翻訳の利用可能性を表す
- * この入口では受けない。これにより `ja--JP` や `english` のような曖昧な値を
- * JSON 境界で早期に拒否できる。
+ * Private-use-only tags (`x-...`) and grandfathered tags are not accepted at this entry point,
+ * which expresses the availability of translations. This lets ambiguous values such as `ja--JP`
+ * or `english` be rejected early at the JSON boundary.
  */
 export const BCP_47_LOCALE_PATTERN = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/
 
 /**
- * BCP 47 は大文字小文字を区別しないため、同一性に使う値は canonical spelling に限定する。
- * `ja` と `JA`、`en-US` と `en-us` を別ロケールとして同居させないため、呼び出し側で
- * 正規化して保持するのではなく、境界で非正準表記を拒否する。
+ * BCP 47 is case-insensitive, so values used for identity are limited to the canonical spelling.
+ * To keep `ja` and `JA`, or `en-US` and `en-us`, from coexisting as separate locales, non-canonical
+ * spellings are rejected at the boundary rather than normalized and stored by the caller.
  */
 export const canonicalLocaleOf = (locale: string): string | null => {
   try {
@@ -39,15 +40,15 @@ export const canonicalLocaleOf = (locale: string): string | null => {
 
 export const localeRuntimeSchema = z
   .string()
-  .regex(BCP_47_LOCALE_PATTERN, 'locale は BCP 47 形式の language[-subtag...] でなければならない')
+  .regex(BCP_47_LOCALE_PATTERN, 'locale must be in the BCP 47 form language[-subtag...]')
   .superRefine((locale, context) => {
     const canonical = canonicalLocaleOf(locale)
     if (canonical === null) {
-      context.addIssue({ code: z.ZodIssueCode.custom, message: 'locale は有効な BCP 47 タグでなければならない' })
+      context.addIssue({ code: z.ZodIssueCode.custom, message: 'locale must be a valid BCP 47 tag' })
     } else if (canonical !== locale) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `locale は正準表記 ${canonical} で指定しなければならない`,
+        message: `locale must be given in its canonical spelling ${canonical}`,
       })
     }
   })

@@ -8,7 +8,7 @@ import type { BlocksOfSection } from './document-structure.ts'
 const definition = (id: string) => ({ id, kind: 'definition' as const, labels: [], statement: [] })
 const theorem = (id: string) => ({ id, kind: 'theorem' as const, labels: [], statement: [] })
 
-test('節・要素グループを文書順のブロック列へ正規化し、所属を索引へ残す', () => {
+test('normalizes sections and element groups into a block list in document order and records membership in the index', () => {
   const document: DocumentStructure = {
     kind: 'documentStructure',
     sections: [
@@ -16,7 +16,7 @@ test('節・要素グループを文書順のブロック列へ正規化し、�
         kind: 'section',
         id: 'transfer-matrix',
         labels: [],
-        title: { text: '転送行列' },
+        title: { text: 'Transfer matrix' },
         children: [
           {
             role: 'primary',
@@ -57,12 +57,12 @@ test('節・要素グループを文書順のブロック列へ正規化し、�
   assert.equal(result.data.groups[1]?.focusBlockId, 'trace-formula')
 })
 
-test('同じブロックを二つの所属へ置くと拒否する', () => {
+test('rejects placing the same block in two memberships', () => {
   const shared = definition('shared')
   const document: DocumentStructure = {
     kind: 'documentStructure',
     sections: [{
-      kind: 'section', id: 'section', labels: [], title: { text: '節' }, children: [
+      kind: 'section', id: 'section', labels: [], title: { text: 'Section' }, children: [
         { role: 'primary', element: { kind: 'elementGroup', id: 'first', focus: shared } },
         { role: 'supporting', element: { kind: 'elementGroup', id: 'second', focus: shared } },
       ],
@@ -74,14 +74,14 @@ test('同じブロックを二つの所属へ置くと拒否する', () => {
   assert.deepEqual(result.error, [{ code: 'duplicate_block_membership', blockId: 'shared' }])
 })
 
-test('節の深さが見出しの表現上限を超えると拒否する', () => {
+test('rejects a section depth beyond what headings can express', () => {
   let section: Section = {
     kind: 'section' as const,
-    id: 'depth-7', labels: [], title: { text: '深さ7' }, children: [],
+    id: 'depth-7', labels: [], title: { text: 'Depth 7' }, children: [],
   }
   for (let depth = 6; depth >= 1; depth -= 1) {
     section = {
-      kind: 'section', id: `depth-${depth}`, labels: [], title: { text: `深さ${depth}` },
+      kind: 'section', id: `depth-${depth}`, labels: [], title: { text: `Depth ${depth}` },
       children: [{ role: 'subsection', element: section }],
     }
   }
@@ -91,10 +91,10 @@ test('節の深さが見出しの表現上限を超えると拒否する', () =>
   assert.deepEqual(result.error, [{ code: 'section_depth_exceeded', sectionId: 'depth-7', depth: 7 }])
 })
 
-test('defineSectionは章単位で文脈型を与え、型レベル平坦化はidのタプル情報を保つ', () => {
+test('defineSection gives the contextual type per chapter, and type-level flattening keeps the tuple information of ids', () => {
   const { defineSection } = createStructuredTextSchema<string>()
   const section = defineSection({
-    kind: 'section', id: 'section', labels: [], title: { text: '節' }, children: [{
+    kind: 'section', id: 'section', labels: [], title: { text: 'Section' }, children: [{
       role: 'primary', element: {
         kind: 'elementGroup', id: 'definition-group',
         focus: { kind: 'definition', id: 'definition', labels: [], statement: [] },

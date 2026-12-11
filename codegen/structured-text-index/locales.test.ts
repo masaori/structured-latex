@@ -34,12 +34,12 @@ const run = (project: string, check = false): string => {
   return result.stdout
 }
 
-test('生成器は設定した翻訳を原文構造と照合し、既存設定なしは暗黙 ja として扱う', () => {
+test('the generator checks configured translations against the source structure, and treats a project without a config as implicit ja', () => {
   const project = mkdtempSync(join(tmpdir(), 'structured-latex-locales-'))
   try {
     mkdirSync(join(project, 'content'), { recursive: true })
     mkdirSync(join(project, 'locales', 'en', 'content'), { recursive: true })
-    writeFileSync(join(project, 'content', '001.ts'), blockSource('原文'), 'utf8')
+    writeFileSync(join(project, 'content', '001.ts'), blockSource('Source text'), 'utf8')
     writeFileSync(join(project, 'locales', 'en', 'content', '001.ts'), blockSource('Translation'), 'utf8')
     writeFileSync(
       join(project, 'locales.config.ts'),
@@ -54,7 +54,7 @@ test('生成器は設定した翻訳を原文構造と照合し、既存設定�
     assert.match(run(project), /generated labels\.generated\.ts/)
     assert.match(run(project, true), /generated files are up to date/)
 
-    // TypeScript を迂回して書かれた翻訳の形も、generator の実行時検査で拒否する。
+    // A translation shape written around TypeScript is also rejected by the generator's runtime check.
     writeFileSync(
       join(project, 'locales', 'en', 'content', '001.ts'),
       blockSource('Translation').replace(`title: { text: "Translation" }`, 'title: {}'),
@@ -69,7 +69,7 @@ test('生成器は設定した翻訳を原文構造と照合し、既存設定�
       },
     )
 
-    // 翻訳の文字列は変えられるが、数式を変えたら同じ翻訳版ではない。
+    // The translation's text may change, but changing the math makes it no longer the same translated revision.
     writeFileSync(join(project, 'locales', 'en', 'content', '001.ts'), blockSource('Translation', 'y'), 'utf8')
     assert.throws(
       () => run(project, true),

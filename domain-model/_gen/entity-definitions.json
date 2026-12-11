@@ -17,7 +17,7 @@
         "acceptableValues": null
       }
     ],
-    "description": "著者・組み込み開発者。文書とテーマの所有者"
+    "description": "An author or integrator. The owner of documents and themes"
   },
   {
     "name": "Account",
@@ -44,7 +44,7 @@
         "acceptableValues": null
       }
     ],
-    "description": "IdP で認証された利用者アカウント。externalId は IdP 側の識別子"
+    "description": "A user account authenticated by the IdP. externalId is the identifier on the IdP side"
   },
   {
     "name": "Operator",
@@ -64,7 +64,7 @@
         "acceptableValues": null
       }
     ],
-    "description": "運営。admin 判定の主体"
+    "description": "The operator. The subject of admin checks"
   },
   {
     "name": "Requester",
@@ -91,7 +91,7 @@
         "isNullable": true
       }
     ],
-    "description": "認可の実行主体（projected。永続化しない）"
+    "description": "The acting subject of authorization (projected; not persisted)"
   },
   {
     "name": "Document",
@@ -130,7 +130,7 @@
         ]
       }
     ],
-    "description": "論文・書籍 1 本。原文ロケールと翻訳対応の単位であり、不変条件 I1-I3 の効力範囲"
+    "description": "One paper or book. The unit of the source locale and translation correspondence, and the scope of invariants I1-I3"
   },
   {
     "name": "DocumentInvitation",
@@ -155,7 +155,7 @@
         "isNullable": false
       }
     ],
-    "description": "限定公開の文書へ招待された閲覧者"
+    "description": "A viewer invited to a restricted document"
   },
   {
     "name": "DocumentLocale",
@@ -209,7 +209,7 @@
         "acceptableValues": null
       }
     ],
-    "description": "文書のロケール別表層。題名・公開版番号・翻訳元ロケールを持つ"
+    "description": "The per-locale surface of a document. Holds the title, the published revision number, and the translated-from locale"
   },
   {
     "name": "Revision",
@@ -245,7 +245,7 @@
         "acceptableValues": null
       }
     ],
-    "description": "文書ロケールの確定スナップショット。不変条件 I1-I3 と原文構造との一致を満たす"
+    "description": "A committed snapshot of a document locale. Satisfies invariants I1-I3 and matches the structure of the source text"
   },
   {
     "name": "Segment",
@@ -299,7 +299,7 @@
         "acceptableValues": null
       }
     ],
-    "description": "アップロードの単位。key が文書順のキー。内容は構造化テキストの JSON"
+    "description": "The unit of upload. key is the key in document order. The content is structured text JSON"
   },
   {
     "name": "Translation",
@@ -324,7 +324,7 @@
         "isNullable": false
       }
     ],
-    "description": "原文または翻訳版から翻訳版への版対応。構造一致は受け入れ時に検証する"
+    "description": "A revision correspondence from the source text or a translation to a translation. Structural match is verified at upload"
   },
   {
     "name": "Theme",
@@ -374,7 +374,7 @@
         "acceptableValues": null
       }
     ],
-    "description": "体裁の宣言。組み込み開発者が所有し、解決済み文書より後段でだけ効く"
+    "description": "A declaration of presentation. Owned by an integrator; takes effect only downstream of the resolved document"
   },
   {
     "name": "Artifact",
@@ -422,7 +422,7 @@
         "acceptableValues": null
       }
     ],
-    "description": "ある版・あるターゲット・あるテーマから生成された出力"
+    "description": "Output generated from a given revision, target, and theme"
   },
   {
     "name": "Subscription",
@@ -458,6 +458,6 @@
         "acceptableValues": null
       }
     ],
-    "description": "公開サイトの閲覧接続 1 本。版の公開通知を受け取る"
+    "description": "One viewing connection to the live site. Receives notifications of published revisions"
   }
 ]

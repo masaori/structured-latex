@@ -1,144 +1,144 @@
-# アーキテクチャ概要
+# Architecture overview
 
-BE / FE に共通する全体方針。個別の詳細は以下を参照:
+Overall policy shared by BE / FE. For individual details, see:
 
-- [バックエンドアーキテクチャ](./architecture-backend.md)
-- [フロントエンドアーキテクチャ](./architecture-frontend.md)
+- [Backend architecture](./architecture-backend.md)
+- [Frontend architecture](./architecture-frontend.md)
 
-## モノレポ構成
+## Monorepo layout
 
-言語・技術要素にかかわらず、**必ず monorepo（単一リポジトリ）** で domain-model / backend / frontend を一元管理する。SSOT である domain-model から BE / FE の成果物を生成する以上、これらを別リポジトリに分割すると一貫性が崩れるためである（BE と FE が別言語であっても同じ）。
+Regardless of language or technology, domain-model / backend / frontend are **always** managed together in a **monorepo (single repository)**. Since BE / FE artifacts are generated from the domain-model, which is the SSOT, splitting them into separate repositories would break consistency (this holds even when BE and FE use different languages).
 
 ```
 <repo>/
-├── domain-model/        # Entity 定義 & API Contract (SSOT)
-├── codegen/             # SSOT から各成果物を生成する generator 群
+├── domain-model/        # Entity definitions & API Contract (SSOT)
+├── codegen/             # Generators that produce each artifact from the SSOT
 ├── backend/             # API (Clean Architecture)
 ├── frontend/
-│   ├── _shared/         # Web/Mobile 共通ロジック
-│   ├── web/             # React Web アプリ
-│   └── mobile/          # bare React Native アプリ
-├── infra/               # Terraform によるインフラ定義（IaC、既定は Google Cloud）
+│   ├── _shared/         # Logic shared by Web/Mobile
+│   ├── web/             # React Web app
+│   └── mobile/          # bare React Native app
+├── infra/               # Infrastructure definitions in Terraform (IaC; Google Cloud by default)
 └── docs/
 ```
 
-## Bounded Context（関心領域の分割）
+## Bounded Context (division into areas of concern)
 
-**Bounded Context** とは、プロダクトを構成する **独立した1つの関心領域** である。「ドメインの境界をどこに引くか」＝ Context をどう切るかは、このアーキテクチャにおける **最上位の設計判断** であり、BE / FE 双方の構造を規定する。
+A **Bounded Context** is **one independent area of concern** that makes up the product. "Where to draw the boundary of the domain", i.e. how to cut Contexts, is the **top-level design decision** in this architecture, and it determines the structure of both BE and FE.
 
-- 各 Context は自分の domain-model（entities / api-contract）と実装を持つ。
-- **Context 同士は互いのモデルに直接依存しない。** ある Context から見れば、他の Context もまた「外部 domain」である。
-- Context 間のアクセスは、BE では gateway（[バックエンドアーキテクチャ](./architecture-backend.md#context-間の依存)）を介してのみ行い、依存を明示する。
+- Each Context has its own domain-model (entities / api-contract) and implementation.
+- **Contexts do not depend directly on each other's models.** From the point of view of one Context, other Contexts are also "external domains".
+- Access between Contexts is done only through a gateway on the BE side ([Backend architecture](./architecture-backend.md#dependencies-between-contexts)), making the dependency explicit.
 
-#### 分割の判定基準は「関心領域が違うか」ではなく依存関係
+#### The criterion for splitting is dependency, not "whether the areas of concern differ"
 
-「関心領域が別か」という曖昧なセマンティックで分割を決めてはならない。判定は **ドメイン知識の依存関係** で行う。このアーキテクチャの本懐は「複数 domain の知識の相互依存をコントロールすること」（[バックエンドアーキテクチャ](./architecture-backend.md)）であり、Context 分割はその最上位の適用にほかならない。
+Do not decide a split on the vague semantics of "whether the areas of concern are separate". Decide by **the dependencies of domain knowledge**. The original purpose of this architecture is "to control the mutual dependencies of knowledge across multiple domains" ([Backend architecture](./architecture-backend.md)), and Context splitting is nothing other than its top-level application.
 
-- **分割すべき場合**: 2 つの領域のドメイン知識を **相互に隔離しなければならない**とき。すなわち一方が他方のモデルを直接持つべきでなく、外部 domain として gateway（ACL）越しにのみ触れるべきとき。
-- **1 つにまとめてよい場合**: 隔離すべきという要請が**論理的に確定できない**とき。領域どうしが同一のユビキタス言語を直接共有し、依存が一方向（DAG）で相互依存（循環）が無いなら、それらは同じ Context の直接参照でよい。無理に gateway を挟むのは不要な ACL を生むだけ。
-- 判断できない・境界が曖昧なうちは、早すぎる分割を避けて **1 Context** にまとめる。分割は後からでも、依存が実際に隔離を要求し始めた時点で導入できる。
-- なお、**別プロセス/サービスへ切り出す（deployment 起因の分割）**場合は、その物理境界により相手が外部 domain になるので gateway を挟む。これは上記の「ドメイン知識の隔離要請」とは別軸の分割理由である。
+- **When to split**: when the domain knowledge of two areas **must be isolated from each other**, that is, when one should not hold the other's model directly and should touch it only through a gateway (ACL) as an external domain.
+- **When it is fine to keep them as one**: when the requirement to isolate them **cannot be logically established**. If the areas directly share the same ubiquitous language and the dependency is one-way (a DAG) with no mutual dependency (cycle), they can be direct references within the same Context. Forcing a gateway in between only creates an unnecessary ACL.
+- While you cannot decide or the boundary is unclear, avoid premature splitting and keep it as **one Context**. A split can be introduced later, at the point when the dependencies actually start to demand isolation.
+- Note that when something is **carved out into a separate process/service (a split driven by deployment)**, the physical boundary makes the other side an external domain, so a gateway is placed in between. This is a reason for splitting on a different axis from the "requirement to isolate domain knowledge" above.
 
-> 補足: tmux / 決済 / 認証 / LLM のような**外部 domain**への依存は、Context 分割ではなく gateway で扱う（[外部 domain の2分類](./architecture-backend.md)）。Context 分割はあくまで「**我々の domain** を複数に割るか」の判断である。
+> Note: dependencies on **external domains** such as tmux / payments / authentication / LLMs are handled with gateways, not with Context splitting ([Two kinds of external domains](./architecture-backend.md)). Context splitting is strictly the decision of "whether to divide **our domain** into several".
 
-> 「Bounded Context」は DDD の戦略的設計の用語。本ドキュメント群で単に **Context** と書いた場合はこれを指す。FE の状態管理で使う React の Context（[フロントエンド](./architecture-frontend.md)）とは無関係なので注意。
+> "Bounded Context" is a term from DDD's strategic design. In this set of documents, plain **Context** refers to it. It is unrelated to React's Context used for FE state management ([Frontend](./architecture-frontend.md)).
 
-## 設計原則
+## Design principles
 
 ### 1. Type Safety First
 
-- `strict: true` を全パッケージで有効化する（TypeScript の場合）
-- `any` 型の使用は一切禁止
-- `as` キャストは極力避け、ランタイムバリデーション（Zod 等）や Type Predicates を使用する
-- Discriminated Union の網羅性は `assertNever` で保証する
+- Enable `strict: true` in every package (for TypeScript)
+- The `any` type is completely forbidden
+- Avoid `as` casts as much as possible; use runtime validation (Zod, etc.) or Type Predicates instead
+- Guarantee exhaustiveness of Discriminated Unions with `assertNever`
 
 ### 2. Single Source of Truth (SSOT)
 
-- `domain-model/entities/` に全ての Entity 定義を、`domain-model/api-contract/` に API の入出力型を、唯一の定義として記述する。
-- **採用する技術要素にかかわらず、domain-model は必ず TypeScript + [`@masaori/zod-to-entity-definitions`](https://github.com/masaori/zod-to-entity-definitions) で記述する。** BE が Go / Rust、クライアントが C#（ゲーム）等であっても、SSOT の記述言語は TypeScript で固定する。理由は Zod がスキーマ記述 DSL として最も表現力が高く、`.pk()` / `.unique()` / `.ref()` 等のメタデータ拡張で Entity / Relation を宣言的に書けるためである。**多言語への変換は、記述側ではなく generator 側が一手に担う。**
-- Zod にメタデータ拡張を加えて Entity / Relation を宣言し、そこから **framework-agnostic な Entity Definition（ER モデルの JSON）** を生成する。
-- この framework-agnostic 定義を SSOT とし、BE / FE それぞれの言語・フレームワークが必要とするもの（型定義、DB スキーマ、Repository、API クライアント等）を、すべてここから自動生成する。
+- Write all Entity definitions in `domain-model/entities/` and the API input/output types in `domain-model/api-contract/`, as the sole definitions.
+- **Regardless of the technologies adopted, the domain-model is always written in TypeScript + [`@masaori/zod-to-entity-definitions`](https://github.com/masaori/zod-to-entity-definitions).** Even if the BE is Go / Rust or the client is C# (a game), the language for writing the SSOT is fixed to TypeScript. The reason is that Zod is the most expressive schema DSL, and its metadata extensions such as `.pk()` / `.unique()` / `.ref()` let you declare Entities / Relations declaratively. **Conversion to multiple languages is handled entirely by the generator side, not the authoring side.**
+- Declare Entities / Relations by adding metadata extensions to Zod, and from them generate a **framework-agnostic Entity Definition (an ER model as JSON)**.
+- This framework-agnostic definition is the SSOT, and everything that each BE / FE language and framework needs (type definitions, DB schema, Repository, API client, etc.) is generated automatically from it.
 
 ```
-domain-model (zod + メタデータ拡張で記述)
-  └─ generate ─→ framework-agnostic Entity Definition (ER モデル / JSON)  ← SSOT
-                  ├─ generate ─→ BE: 型 / Repository / DB スキーマ ...
-                  └─ generate ─→ FE: 型 / API クライアント ...
+domain-model (written in zod + metadata extensions)
+  └─ generate ─→ framework-agnostic Entity Definition (ER model / JSON)  ← SSOT
+                  ├─ generate ─→ BE: types / Repository / DB schema ...
+                  └─ generate ─→ FE: types / API client ...
 ```
 
-> 中間表現が言語非依存の JSON であるため、BE / FE が別言語（Go / Rust 等）であっても、ゲーム文脈（Unity / C# 等）であっても、同じ SSOT から各言語の成果物を生成でき、一貫性が崩れない。記述 DSL 自体は TypeScript（Zod）だが、生成される定義と各言語への展開は言語非依存である。
+> Because the intermediate representation is language-independent JSON, artifacts for each language can be generated from the same SSOT without breaking consistency, whether BE / FE use different languages (Go / Rust, etc.) or the context is a game (Unity / C#, etc.). The authoring DSL itself is TypeScript (Zod), but the generated definitions and their expansion into each language are language-independent.
 
-### 3. 明確な依存方向
+### 3. Clear dependency direction
 
 ```
-domain-model     ← 何にも依存しない
-backend          ← domain-model に依存
-frontend/_shared ← domain-model に依存
-frontend/web     ← domain-model, frontend/_shared に依存
-frontend/mobile  ← domain-model, frontend/_shared に依存
+domain-model     ← depends on nothing
+backend          ← depends on domain-model
+frontend/_shared ← depends on domain-model
+frontend/web     ← depends on domain-model, frontend/_shared
+frontend/mobile  ← depends on domain-model, frontend/_shared
 ```
 
-- 逆方向の依存は禁止（backend が frontend に依存する等）
-- 循環依存は禁止
+- Reverse dependencies are forbidden (e.g. backend depending on frontend)
+- Circular dependencies are forbidden
 
-### 4. コード品質
+### 4. Code quality
 
-- Linter / Formatter を強制する（TypeScript では Biome を推奨）
-- `eslint-disable` / `@ts-ignore` / `biome-ignore` 等の抑制コメントは一切禁止
-- ビジネスロジックは純粋関数として実装し、テスタビリティを確保する
-- 共有 UI コンポーネントは Storybook 等でカタログ化する
+- Enforce a Linter / Formatter (Biome is recommended for TypeScript)
+- Suppression comments such as `eslint-disable` / `@ts-ignore` / `biome-ignore` are completely forbidden
+- Implement business logic as pure functions to ensure testability
+- Catalog shared UI components with Storybook or similar
 
-> **ツールは言語非依存の要件、具体物は各言語の実装例**
-> 本ドキュメント中の Biome（lint / formatter）・Zod / zod-to-entity-definitions（スキーマ記述 DSL）・`assertNever` / Type Predicates（型安全を担保するヘルパ）は、いずれも TypeScript における実現手段の例にすぎない。
-> **以下の各カテゴリに相当するものは、いかなる言語を採用する場合でも可能な限り用意する。**
+> **Tools are language-independent requirements; concrete tools are per-language implementation examples**
+> Biome (lint / formatter), Zod / zod-to-entity-definitions (schema DSL), and `assertNever` / Type Predicates (helpers that guarantee type safety) in this document are all merely examples of how to achieve these in TypeScript.
+> **Whatever language is adopted, provide an equivalent for each of the following categories wherever possible.**
 >
-> | カテゴリ | TypeScript の例 | 方針 |
+> | Category | TypeScript example | Policy |
 > |---|---|---|
-> | lint / formatter | Biome | 必ず導入し、CI で強制する |
-> | スキーマ記述 DSL | Zod / zod-to-entity-definitions | SSOT を記述・生成できる手段を用意する |
-> | 型安全を担保するヘルパ | `assertNever` / Type Predicates | 網羅性チェック・型絞り込みの手段を用意する |
+> | lint / formatter | Biome | Always adopt it and enforce it in CI |
+> | Schema DSL | Zod / zod-to-entity-definitions | Provide a means to write and generate the SSOT |
+> | Helpers that guarantee type safety | `assertNever` / Type Predicates | Provide a means for exhaustiveness checks and type narrowing |
 >
-> その言語に既存ツールが無い場合は、実現可能な最大限の代替手段を用いる。
+> If no existing tool exists for that language, use the best alternative that can be achieved.
 
-## コード生成（generator）
+## Code generation (generators)
 
-SSOT（framework-agnostic Entity Definition）から各成果物を生成する generator について、**置き場**と**書き方**を定める。「できるだけ多くを自動生成する」という方針（[プログラミング哲学](./programming-philosophy.md)）の実装上の核となる。
+Defines **where** and **how to write** the generators that produce each artifact from the SSOT (framework-agnostic Entity Definition). This is the implementation core of the policy "generate as much as possible automatically" ([Programming philosophy](./programming-philosophy.md)).
 
-### 置き場
+### Location
 
-| 対象 | 置き場 | 依存 |
+| Target | Location | Depends on |
 |---|---|---|
-| 生成の入力（SSOT 定義） | `domain-model/` | 何にも依存しない（zod-to-entity-definitions のみ） |
-| generator 本体 | `codegen/`（トップレベル workspace） | `domain-model` に依存。各 target の規約（Clean Architecture / FSD）を知る |
-| 生成された出力 | 各 package 内の `_gen/` ディレクトリ | — |
+| Input to generation (SSOT definitions) | `domain-model/` | Nothing (only zod-to-entity-definitions) |
+| The generators themselves | `codegen/` (top-level workspace) | Depends on `domain-model`. Knows the conventions of each target (Clean Architecture / FSD) |
+| Generated output | `_gen/` directory inside each package | — |
 
-- **generator を `domain-model/` に置かない。** domain-model は target（backend / frontend）の規約を知ってはならず、「何にも依存しない」原則を保つ必要があるため。target の規約をコードとして持つのは generator の責務である。
-- generator は複数 target（backend と frontend）へ出力するので、特定の target にも属さない。`codegen/` に集約し、生成ロジックを一望できるようにする。
+- **Do not put generators in `domain-model/`.** The domain-model must not know the conventions of the targets (backend / frontend) and must keep the "depends on nothing" principle. Holding the targets' conventions as code is the generators' responsibility.
+- Generators output to multiple targets (backend and frontend), so they do not belong to any particular target. Collect them in `codegen/` so that the generation logic can be seen at a glance.
 
-#### `codegen/` の中身
+#### Contents of `codegen/`
 
-1 成果物 = 1 generator モジュール。共通処理（定義の読込・ファイル出力・命名/整形）は `codegen/_shared/` に置く。
+1 artifact = 1 generator module. Shared processing (loading definitions, writing files, naming/formatting) goes in `codegen/_shared/`.
 
 ```
 codegen/
-├── _shared/                       # 定義の読込・ファイル出力・命名/整形、config の解決(storage/policy)
-├── config/                        # SSOT で表せない backend/DB 固有の設定（storage / index）
-├── backend-repository-interface/  # → backend の domain/interfaces/repositories/_gen/
-├── backend-repository-impl/       # → backend の adapter/repositories/_gen/
-├── backend-crud-usecase/          # → backend の domain/usecases/_gen/
-├── backend-crud-handler/          # → backend の entrypoint/handlers/_gen/
-├── backend-authz/                 # → backend の authz/_gen/（policy から authorize を生成）
-├── db-schema/                     # → backend の migrations/_gen/（DDL。index config を反映）
-├── frontend-api-crud-client/      # → frontend/_shared の backend-api-crud/_gen/
-├── frontend-api-stream-client/    # → frontend/_shared の backend-api-stream/_gen/
-└── frontend-authz/                # → frontend/_shared の authz/_gen/（policy から can を生成）
+├── _shared/                       # Loading definitions, writing files, naming/formatting, resolving config (storage/policy)
+├── config/                        # backend/DB-specific settings that the SSOT cannot express (storage / index)
+├── backend-repository-interface/  # → backend domain/interfaces/repositories/_gen/
+├── backend-repository-impl/       # → backend adapter/repositories/_gen/
+├── backend-crud-usecase/          # → backend domain/usecases/_gen/
+├── backend-crud-handler/          # → backend entrypoint/handlers/_gen/
+├── backend-authz/                 # → backend authz/_gen/ (generates authorize from policy)
+├── db-schema/                     # → backend migrations/_gen/ (DDL; reflects the index config)
+├── frontend-api-crud-client/      # → frontend/_shared backend-api-crud/_gen/
+├── frontend-api-stream-client/    # → frontend/_shared backend-api-stream/_gen/
+└── frontend-authz/                # → frontend/_shared authz/_gen/ (generates can from policy)
 ```
 
-生成の順序は「SSOT 読込 → 宣言の解決（storage / policy / [aggregate](./api-contract-aggregates.md) を SSOT の relation graph と突合・検証）→ 各 generator」。解決を先に走らせ、抜け漏れ・曖昧をこの段で落としてから生成に入る。
+The order of generation is "load SSOT → resolve declarations (check storage / policy / [aggregate](./api-contract-aggregates.md) against the SSOT's relation graph and validate them) → each generator". Resolution runs first, so that omissions and ambiguities are caught at this stage before generation starts.
 
-#### `_gen/` は出力先ごとに分散する
+#### `_gen/` is distributed per output destination
 
-`_gen/` は単一の置き場（`backend/_gen` のような1ディレクトリ）ではない。生成物は **それを wrap する手書きコードと同じ場所**（各レイヤ / セグメント）に co-locate し、出力先ごとに `_gen/` が現れる。
+`_gen/` is not a single location (a single directory such as `backend/_gen`). Generated files are co-located **with the handwritten code that wraps them** (in each layer / segment), so a `_gen/` appears for each output destination.
 
 ```
 backend/src/<context>/domain/interfaces/repositories/_gen/
@@ -148,54 +148,54 @@ backend/src/entrypoint/handlers/_gen/
 frontend/_shared/fetch/backend-api-crud/_gen/
 ```
 
-co-locate する理由: 手書きコードは隣の `_gen/` を import して wrap する。生成物をレイヤ内に置けば import がローカルに閉じ、各レイヤの規約も保たれる。単一の top-level `_gen/` はレイヤの局所性を壊す。
+Why co-locate: handwritten code imports the neighboring `_gen/` and wraps it. Placing generated files inside the layer keeps imports local and preserves each layer's conventions. A single top-level `_gen/` breaks the locality of layers.
 
-> FE の生成物は基本 `frontend/_shared` に出る（web / mobile 共通）。`frontend/web/_gen` のような package 固有の `_gen/` は、その package 専用の generator を足したときにだけできる。
+> FE generated files basically go to `frontend/_shared` (shared by web / mobile). A package-specific `_gen/` such as `frontend/web/_gen` only appears when a generator dedicated to that package is added.
 
-### 書き方
+### How to write
 
-- generator は、`domain-model` が出力する framework-agnostic Entity Definition を入力に取り、ファイルを書き出す **純粋なスクリプト** として実装する。
-- **決定性・冪等性**: 同じ入力なら常に同じ出力（エントロピー 0）。時刻・乱数・実行順に依存させない。
-- **出力は `_gen/` に隔離する**: 生成物は各 package の `_gen/` 配下にだけ書き込み、**手で編集しない**。修正は必ず generator 側で行い、再生成する。生成物の source of truth は常に generator である。
-- **手書きは生成物を wrap する**: 個別要件は生成コードを直接書き換えず、それを import して wrap した手書きコードで足す。エントロピーが増える箇所を最小化する（[プログラミング哲学](./programming-philosophy.md)）。
-- 1 generator = 1 成果物（例: BE の Repository 実装、FE の API クライアント）。
+- Implement a generator as a **pure script** that takes the framework-agnostic Entity Definition output by `domain-model` as input and writes out files.
+- **Determinism and idempotence**: the same input always gives the same output (zero entropy). Do not depend on time, randomness, or execution order.
+- **Isolate output in `_gen/`**: generated files are written only under each package's `_gen/`, and are **never edited by hand**. Fixes are always made on the generator side, followed by regeneration. The source of truth for generated files is always the generator.
+- **Handwritten code wraps generated code**: individual requirements are added not by rewriting generated code directly, but by handwritten code that imports and wraps it. This minimizes the places where entropy increases ([Programming philosophy](./programming-philosophy.md)).
+- 1 generator = 1 artifact (e.g. the BE Repository implementation, the FE API client).
 
-### generator の設定: storage と index
+### Generator settings: storage and index
 
-generator は、SSOT だけでは表現できない **backend / DB 固有の要件**を設定として受け取る。これらは framework 非依存の SSOT（domain-model）に持たせず、`codegen/config/` に宣言する。
+Generators receive, as settings, **backend / DB-specific requirements** that cannot be expressed by the SSOT alone. These are not held in the framework-independent SSOT (domain-model) but declared in `codegen/config/`.
 
-いずれの設定も resolver の検証方針は共通:**明示宣言のみを正とし、既定で暗黙に埋めない。SSOT と突合して、不明 entity・重複宣言・抜け漏れ・曖昧をすべてエラーにする。**「書き忘れ」を静かに通さないことで、設定を load-bearing に保つ。
+The resolver's validation policy is the same for all settings: **only explicit declarations are valid; nothing is implicitly filled in by default. Check against the SSOT, and make unknown entities, duplicate declarations, omissions, and ambiguities all errors.** By not silently letting "forgot to write it" through, the settings stay load-bearing.
 
-#### storage 設定（entity をどこに保存するか）
+#### storage settings (where to store an entity)
 
-entity は「同一性とライフサイクルを持つ概念」であって「どこに保存するか」とは独立している。しかし生成物（永続化コード）は保存先ごとに異なる。どの entity をどこに置くかは **backend の関心事**なので、SSOT ではなく `codegen/config/storage.ts` で宣言する。
+An entity is "a concept with identity and a lifecycle" and is independent of "where it is stored". However, the generated code (persistence code) differs per storage destination. Which entity goes where is a **backend concern**, so it is declared not in the SSOT but in `codegen/config/storage.ts`.
 
 ```typescript
 // codegen/config/storage.ts
-// 保存先の enum は「プロジェクト固有」。使うものだけ定義する（早すぎる共通化をしない）。
-// 下記は例であり、enum 自体は各プロジェクトで決める。
+// The storage enum is "project-specific". Define only what you use (no premature generalization).
+// The following is an example; the enum itself is decided by each project.
 export type StorageBackend = 'cloud-sql' | 'redis' | 'projected'
 
 export const storageAssignments: EntityStorage[] = [
   { entity: 'User',      backend: 'cloud-sql' },
   { entity: 'Order',     backend: 'cloud-sql' },
-  { entity: 'Session',   backend: 'redis' },       // 非永続の一時状態
-  { entity: 'Requester', backend: 'projected' },   // 永続化しない投影型
-  // ...SSOT の全 entity を過不足なく明示列挙する
+  { entity: 'Session',   backend: 'redis' },       // non-persistent temporary state
+  { entity: 'Requester', backend: 'projected' },   // projected type that is not persisted
+  // ...list every entity in the SSOT explicitly, with nothing missing and nothing extra
 ]
 ```
 
-- **保存先は全 entity について明示必須**。SSOT の全 entity が 1 回ずつ宣言されていることを resolver が検証し、未宣言・不明・重複をエラーにする。
-- **`projected`（非永続な投影型）** は他 entity から算出される派生型で、DDL / repository / handler / CRUD クライアントを生成せず、**型（各言語の struct / type）だけ**を生成する（例: 認可の主体 `Requester`。[認可戦略](./authorization-strategy.md)参照）。
-- **保存先の enum はプロジェクト固有**に定義する。`cloud-sql` / `redis` / `projected` は例にすぎない。**まだ使わない backend を先に具体化しない。** 実際に必要になった時点で、その backend のリテラルと設定型と generator を足す。
-- **サポート外の backend はハードエラーにする。** ある backend の generator がまだ無い状態でその backend を entity に割り当てたら、silent skip せず生成を落とす。設定を load-bearing にし、「宣言したのに生成されない」を防ぐ。
+- **A storage destination must be declared explicitly for every entity.** The resolver verifies that every entity in the SSOT is declared exactly once, and makes undeclared, unknown, and duplicate entries errors.
+- **`projected` (a non-persistent projected type)** is a derived type computed from other entities; no DDL / repository / handler / CRUD client is generated for it, **only the type (a struct / type in each language)** (e.g. the authorization principal `Requester`; see [Authorization strategy](./authorization-strategy.md)).
+- **Define the storage enum per project.** `cloud-sql` / `redis` / `projected` are only examples. **Do not make backends concrete before you use them.** Add the literal, settings type, and generator for a backend at the point when it is actually needed.
+- **Make unsupported backends a hard error.** If an entity is assigned to a backend whose generator does not exist yet, fail the generation rather than silently skipping. This keeps the settings load-bearing and prevents "declared but not generated".
 
-#### index 設定（DB 固有の索引 / 制約）
+#### index settings (DB-specific indexes / constraints)
 
-部分ユニークインデックス、インデックス種別（btree / gin 等）のような **DB 固有の要件**は framework 非依存の SSOT では表現できない。これらを**手書きマイグレーションに逃がさず**、`codegen/config/indexes.ts` に宣言して DB スキーマ generator に DDL 化させる。
+**DB-specific requirements** such as partial unique indexes and index types (btree / gin, etc.) cannot be expressed in the framework-independent SSOT. Instead of **escaping into handwritten migrations**, declare them in `codegen/config/indexes.ts` and have the DB schema generator turn them into DDL.
 
 ```typescript
-// codegen/config/indexes.ts — 例: 「1注文につき成功決済は最大1件」を部分ユニークで表現
+// codegen/config/indexes.ts — example: express "at most one successful payment per order" as a partial unique index
 export const indexes: EntityIndexes[] = [
   {
     entity: 'Payment',
@@ -206,19 +206,19 @@ export const indexes: EntityIndexes[] = [
 ]
 ```
 
-- 単一列の完全ユニークは SSOT の `.unique()`、複合の完全ユニークは entity 定義の `uniques` を使う。ここ（config）は**条件付き / 種別指定など DDL 固有のもの**に限る。
-- カラム名は entity のプロパティ名で書き、generator が DB の命名規約（snake_case 等）へ変換する。SSOT 側の記述と設定側の記述で命名を二重管理しない。
+- For full uniqueness on a single column, use the SSOT's `.unique()`; for full composite uniqueness, use `uniques` in the entity definition. This place (config) is limited to **DDL-specific things such as conditional constraints or index-type specifications**.
+- Column names are written as entity property names, and the generator converts them to the DB naming convention (snake_case, etc.). Naming is not managed twice, once on the SSOT side and once on the settings side.
 
-#### policy / aggregate（API 契約）は SSOT 側に置く
+#### policy / aggregate (API contract) belong on the SSOT side
 
-認可 policy と [集約 aggregate](./api-contract-aggregates.md) も「entity に付随情報を宣言し SSOT と突合して生成する」点で storage / index と同型だが、**本籍が異なる**。両者は「誰が resource に何をしてよいか」「応答にどの関連を巻き込むか」という **API の契約**なので、`codegen/config/` ではなく `domain-model/api-contract/` に置く。詳細は [認可戦略](./authorization-strategy.md) / [API 集約定義](./api-contract-aggregates.md) を参照。
+Authorization policies and [aggregates](./api-contract-aggregates.md) have the same shape as storage / index in that "auxiliary information is declared on entities, checked against the SSOT, and used for generation", but **their home is different**. Both are **API contracts** — "who may do what to a resource" and "which relations to include in a response" — so they are placed in `domain-model/api-contract/`, not `codegen/config/`. For details, see [Authorization strategy](./authorization-strategy.md) / [API contract aggregates](./api-contract-aggregates.md).
 
-## 新機能追加の標準フロー
+## Standard flow for adding a new feature
 
-1. **domain-model**: Entity スキーマを定義・更新する（TypeScript + zod-to-entity-definitions）
-2. **domain-model**: API Contract・policy（[認可](./authorization-strategy.md)）・aggregate（[集約](./api-contract-aggregates.md)）を定義する
-3. **codegen/config**: 新 entity の storage 割り当て（と必要なら index）を宣言する
-4. **codegen**: 再生成する（CRUD / repository / handler / authz / DDL / API クライアント）
-5. **backend**: 自動生成でカバーできない個別 UseCase を手書きで足す（生成物を wrap する）
-6. **frontend/_shared**: API クライアント・共通 fetch hooks を実装する
-7. **frontend/web** or **mobile**: ページ・コンポーネントを実装する（表示判定に生成 `can` を使う）
+1. **domain-model**: define / update the Entity schema (TypeScript + zod-to-entity-definitions)
+2. **domain-model**: define the API Contract, policy ([authorization](./authorization-strategy.md)), and aggregate ([aggregates](./api-contract-aggregates.md))
+3. **codegen/config**: declare the storage assignment (and index if needed) for the new entity
+4. **codegen**: regenerate (CRUD / repository / handler / authz / DDL / API client)
+5. **backend**: add, by hand, individual UseCases that automatic generation cannot cover (wrapping the generated code)
+6. **frontend/_shared**: implement the API client and shared fetch hooks
+7. **frontend/web** or **mobile**: implement pages and components (use the generated `can` for display decisions)

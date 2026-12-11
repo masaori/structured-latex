@@ -29,7 +29,7 @@ const snapshot = (segments: RevisionSnapshot['segments']): RevisionSnapshot => (
 
 const options = { numbering: DEFAULT_NUMBERING_POLICY, audience: 'publication' as const }
 
-test('セグメントはキー昇順が文書順（配列の並び順ではない）', () => {
+test('ascending key order of segments is document order (not the array order)', () => {
   const result = resolve(
     snapshot([
       { key: '002', blocks: [claim('b', [])] },
@@ -41,7 +41,7 @@ test('セグメントはキー昇順が文書順（配列の並び順ではな�
   assert.deepEqual(result.success && result.data.blocks.map((block) => block.blockId), ['a', 'b'])
 })
 
-test('採番: 見出しの階層と、見出しごとにリセットされる定理番号', () => {
+test('numbering: the heading hierarchy, and theorem numbers reset per heading', () => {
   const result = resolve(
     snapshot([
       {
@@ -75,7 +75,7 @@ test('採番: 見出しの階層と、見出しごとにリセットされる定
   })
 })
 
-test('採番: 振り出しを 0 にした深さは 0 から番号が振られ、定理番号の前置も 0 になる', () => {
+test('numbering: a depth whose start is 0 is numbered from 0, and the theorem number prefix becomes 0 too', () => {
   const result = resolve(
     snapshot([
       {
@@ -115,7 +115,7 @@ test('採番: 振り出しを 0 にした深さは 0 から番号が振られ、
   })
 })
 
-test('採番: 見出しより前のブロックは前置なしの通し番号になる', () => {
+test('numbering: blocks before any heading get running numbers without a prefix', () => {
   const result = resolve(
     snapshot([{ key: '001', blocks: [claim('c1', []), heading('h1', 1, 'sec:1'), claim('c2', [])] }]),
     options,
@@ -126,7 +126,7 @@ test('採番: 見出しより前のブロックは前置なしの通し番号に
   assert.equal(result.data.blocks[2]?.number?.display, '1.1')
 })
 
-test('採番: 図表は定理型とは別のカウンタを持つ', () => {
+test('numbering: figures have a counter separate from theorem-like blocks', () => {
   const figure: Block = { id: 'f1', kind: 'figure', labels: ['fig:1'], content: [] }
   const result = resolve(
     snapshot([{ key: '001', blocks: [claim('c1', []), figure, claim('c2', [])] }]),
@@ -140,7 +140,7 @@ test('採番: 図表は定理型とは別のカウンタを持つ', () => {
   )
 })
 
-test('参照は宛先の番号・種別・アンカーへ解決される（前方参照も含む）', () => {
+test('references resolve to the target number, kind, and anchor (including forward references)', () => {
   const result = resolve(
     snapshot([
       {
@@ -171,7 +171,7 @@ test('参照は宛先の番号・種別・アンカーへ解決される（前�
   })
 })
 
-test('anchorPrefix は文書合成でアンカーが衝突しないための前置になる', () => {
+test('anchorPrefix is a prefix that keeps anchors from colliding when documents are composed', () => {
   const result = resolve(snapshot([{ key: '001', blocks: [claim('c1', [])] }]), {
     ...options,
     anchorPrefix: 'commentary:',
@@ -179,8 +179,8 @@ test('anchorPrefix は文書合成でアンカーが衝突しないための前�
   assert.equal(result.success && result.data.blocks[0]?.anchor, 'commentary:c1')
 })
 
-test('ノートは publication では配置されず、working では配置される（I5）', () => {
-  const note: Note = { id: 'n1', targets: ['c:1'], body: [text('補足')] }
+test('notes are not placed for publication but are placed for working (I5)', () => {
+  const note: Note = { id: 'n1', targets: ['c:1'], body: [text('Supplement')] }
   const revision = snapshot([{ key: '001', blocks: [claim('c1', ['c:1'])], notes: [note] }])
 
   const publication = resolve(revision, options)
@@ -192,7 +192,7 @@ test('ノートは publication では配置されず、working では配置さ�
   assert.equal(working.success && working.data.notesByBlockId['c1']?.[0]?.noteId, 'n1')
 })
 
-test('ノートの targets が解決できなければ publication でもエラーになる', () => {
+test('if a note\'s targets cannot be resolved, it is an error even for publication', () => {
   const note: Note = { id: 'n1', targets: ['c:missing'], body: [] }
   const result = resolve(
     snapshot([{ key: '001', blocks: [claim('c1', ['c:1'])], notes: [note] }]),
@@ -201,10 +201,10 @@ test('ノートの targets が解決できなければ publication でもエラ�
   assert.deepEqual(result, { success: false, error: { code: 'orphan_note', noteIds: ['n1'] } })
 })
 
-test('迷子かつ未解決参照を含むノートは unresolved_reference になる（迷子でも本文を解決するため）', () => {
-  // 先行実装は迷子ノートの本文を解決せず読み飛ばしていたため、この未解決参照を見逃していた。
-  // 今は迷子でも本文を解決するので診断が 2 件出て、`firstErrorOf` の優先順位により
-  // 厳格な解決が返す種別は orphan_note ではなく unresolved_reference になる。
+test('an orphan note containing an unresolved reference yields unresolved_reference (because the body is resolved even for orphans)', () => {
+  // The predecessor implementation skipped the body of orphan notes without resolving it, so it missed this unresolved reference.
+  // Now the body is resolved even for orphans, so two diagnostics appear, and because of the priority order of `firstErrorOf`
+  // the kind returned by strict resolution is unresolved_reference, not orphan_note.
   const note: Note = {
     id: 'n1',
     targets: ['c:missing'],
@@ -220,7 +220,7 @@ test('迷子かつ未解決参照を含むノートは unresolved_reference に�
     },
   })
 
-  // 寛容な解決は両方の不備を捨てずに返す（画面には迷子ノートも未解決参照も出す）。
+  // Tolerant resolution returns both defects without discarding them (the screen shows both the orphan note and the unresolved reference).
   const tolerant = resolveTolerantly(revision, options)
   assert.deepEqual(tolerant.diagnostics, [
     { code: 'unresolved_reference', fromBlockId: 'n1', target: 'c:also-missing' },
@@ -242,7 +242,7 @@ test('迷子かつ未解決参照を含むノートは unresolved_reference に�
   ])
 })
 
-test('文書全体にかかる不変条件の違反を、それぞれの code で返す', () => {
+test('returns violations of invariants over the whole document, each with its code', () => {
   assert.deepEqual(resolve(snapshot([]), options), {
     success: false,
     error: { code: 'empty_document' },
@@ -312,7 +312,7 @@ test('文書全体にかかる不変条件の違反を、それぞれの code �
   )
 })
 
-test('目次は見出しだけを文書順に並べたものになる', () => {
+test('the table of contents lists only the headings, in document order', () => {
   const result = resolve(
     snapshot([
       { key: '001', blocks: [heading('h1', 1, 'sec:1'), claim('c1', []), heading('h2', 2, 'sec:2')] },
@@ -329,7 +329,7 @@ test('目次は見出しだけを文書順に並べたものになる', () => {
   )
 })
 
-test('身分は解決時に確定する（宣言が無ければサブ定理）', () => {
+test('the standing is fixed at resolution (sub-theorem if not declared)', () => {
   const main = {
     id: 'c1',
     kind: 'claim',
@@ -348,19 +348,19 @@ test('身分は解決時に確定する（宣言が無ければサブ定理）',
     ),
     ['mainTheorem', 'subTheorem', 'subTheorem'],
   )
-  // 身分は入力言語の第一級のフィールドなので、プロジェクト固有メタデータへ紛れ込まない。
+  // standing is a first-class field of the input language, so it does not slip into project-specific metadata.
   const first = result.data.blocks[0]
   assert.deepEqual(first?.kind === 'claim' ? first.meta : null, {})
 })
 
-test('プロジェクト固有メタデータは meta へそのまま運ばれる（解釈しない）', () => {
+test('project-specific metadata is carried into meta as is (not interpreted)', () => {
   const block = {
     id: 'c1',
     kind: 'claim',
     labels: [],
     statement: [],
     habitat: 'uncountable',
-    realEscape: '極限を取る箇所',
+    realEscape: 'where the limit is taken',
   } as const
   const result = resolve(snapshot([{ key: '001', blocks: [block] }]), options)
   assert.equal(result.success, true)
@@ -368,6 +368,6 @@ test('プロジェクト固有メタデータは meta へそのまま運ばれ�
   const resolved = result.data.blocks[0]
   assert.deepEqual(resolved?.kind === 'claim' ? resolved.meta : null, {
     habitat: 'uncountable',
-    realEscape: '極限を取る箇所',
+    realEscape: 'where the limit is taken',
   })
 })

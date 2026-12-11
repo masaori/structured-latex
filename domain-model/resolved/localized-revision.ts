@@ -1,15 +1,15 @@
 /**
- * ローカライズされた版の入力モデルと検証。
+ * The input model and validation of localized revisions.
  *
- * 既存の `RevisionSnapshot` は 1 ロケール分の入力言語を表す。その形を置換せず、
- * `LocalizedRevisionSnapshot` が同一の document / revision に属する各ロケールの
- * `RevisionSnapshot` を束ねる。これにより既存の日本語だけの文書は従来の
- * `RevisionSnapshot` と `resolve` をそのまま使い続けられる。
+ * The existing `RevisionSnapshot` represents the input language for one locale. Without replacing that shape,
+ * `LocalizedRevisionSnapshot` bundles the `RevisionSnapshot`s of each locale belonging to the same
+ * document / revision. This lets existing Japanese-only documents keep using the existing
+ * `RevisionSnapshot` and `resolve` as they are.
  *
- * 翻訳は文言だけを差し替えた別文書ではない。source locale を基準に、文書同一性、
- * セグメント順、ブロックの同一性、ラベル、数式、参照先、引用先、画像資産、および
- * 意味メタデータが同一であることを検証する。そうでない値は翻訳ではなく別の版であり、
- * 同じ Revision に混在させない。
+ * A translation is not a separate document with only the wording replaced. Taking the source locale as the basis,
+ * it verifies that document identity, segment order, block identity, labels, math, reference targets, citation targets,
+ * image assets, and semantic metadata are identical. A value for which that does not hold is not a translation but
+ * a different revision, and is not mixed into the same Revision.
  */
 
 import { z } from 'zod'
@@ -23,26 +23,26 @@ import { createRuntimeSchema, type RuntimeSchema, type ValidationIssue } from '.
 import type { RevisionSnapshot, SegmentSnapshot } from './resolve.ts'
 
 export type LocalizedRevision<L extends string = string, M = unknown> = {
-  /** この入力言語版を読むために選ぶロケール。 */
+  /** The locale chosen to read this input-language revision. */
   locale: Locale
   /**
-   * 直近の翻訳元。source locale は `null`、翻訳版は存在する別 locale を明示する。
+   * The immediate translated-from locale. `null` for the source locale; a translation states another existing locale.
    *
-   * 翻訳の作業経路は原文 → 英語 → 他言語のように連鎖してよい。ただし検証は常に
-   * source locale の構造を基準に行い、連鎖は必ず source locale へ到達しなければならない。
+   * The working path of translation may chain, such as source text -> English -> another language. However, validation
+   * always uses the structure of the source locale as the basis, and the chain must reach the source locale.
   */
   translatedFrom: Locale | null
-  /** 翻訳元 locale の対応する版番号。原文ロケールでは null。 */
+  /** The corresponding revision number of the translated-from locale. null for the source locale. */
   translatedFromRevision: number | null
   revision: RevisionSnapshot<L, M>
 }
 
 /**
- * 同じ文書・同じ revision のロケール別スナップショット。
+ * Per-locale snapshots of the same document and the same revision.
  *
- * documentId は言語中立の同一性として外側に持つ。版番号はロケールごとに独立であり、
- * 翻訳元との正確な対応は `translatedFromRevision` が明示する。内側の
- * `RevisionSnapshot` は既存の単一ロケール API をそのまま再利用する。
+ * documentId is held on the outside as a language-neutral identity. Revision numbers are independent per locale,
+ * and the exact correspondence with the translated-from locale is stated by `translatedFromRevision`. The inner
+ * `RevisionSnapshot` reuses the existing single-locale API as is.
  */
 export type LocalizedRevisionSnapshot<L extends string = string, M = unknown> = {
   documentId: string
@@ -50,7 +50,7 @@ export type LocalizedRevisionSnapshot<L extends string = string, M = unknown> = 
   localizations: readonly LocalizedRevision<L, M>[]
 }
 
-/** 構造ドリフトを含む、ローカライズ集約の不変条件違反。 */
+/** Invariant violations of the localization aggregate, including structural drift. */
 export type LocalizationIssue =
   | { code: 'source_locale_missing'; sourceLocale: Locale }
   | { code: 'duplicate_locale'; locale: Locale }
@@ -80,10 +80,10 @@ export type LocalizationIssue =
       actualRevision: number | null
     }
   | { code: 'structural_drift'; locale: Locale; path: string; expected: string; actual: string }
-  /** 原文にあるセグメント／ブロックが翻訳に無い（内容の喪失）。 */
+  /** A segment / block in the source text is missing from the translation (loss of content). */
   | { code: 'missing_translated_segment'; locale: Locale; segmentKey: string }
   | { code: 'missing_translated_block'; locale: Locale; segmentKey: string; blockId: string }
-  /** 翻訳にしか無いセグメント／ブロックで、allowance が理由を与えていないもの。 */
+  /** A segment / block that exists only in the translation, for which the allowance gives no reason. */
   | { code: 'unexplained_translation_only_segment'; locale: Locale; segmentKey: string }
   | {
       code: 'unexplained_translation_only_block'
@@ -91,9 +91,9 @@ export type LocalizationIssue =
       segmentKey: string
       blockId: string
     }
-  /** 同じ locale の中でセグメント key / ブロック id が重複している（対応が一意に決まらない）。 */
+  /** A segment key / block id is duplicated within the same locale (the correspondence is not uniquely determined). */
   | { code: 'duplicate_translation_key'; locale: Locale; path: string; key: string }
-  /** 対応の取れるセグメント／ブロックの相対順が原文と違う。 */
+  /** The relative order of corresponding segments / blocks differs from the source text. */
   | {
       code: 'translation_order_mismatch'
       locale: Locale
@@ -101,14 +101,14 @@ export type LocalizationIssue =
       expected: readonly string[]
       actual: readonly string[]
     }
-  /** allowance が「説明した」と答えたが、理由が空だった。理由の無い免除は認めない。 */
+  /** The allowance answered "explained", but the reason was empty. An exemption without a reason is not accepted. */
   | { code: 'empty_divergence_reason'; locale: Locale; where: string }
 
 export type LocalizationValidationError =
   | { code: 'localization_validation_error'; issues: readonly ValidationIssue[] }
   | { code: 'invalid_localization'; issues: readonly LocalizationIssue[] }
 
-/** locale を明示して取り出そうとしたが、その翻訳がまだ無い場合のエラー。 */
+/** The error when retrieval with an explicit locale was attempted but that translation does not exist yet. */
 export type MissingTranslationError = {
   code: 'missing_translation'
   locale: Locale
@@ -116,13 +116,13 @@ export type MissingTranslationError = {
 }
 
 /**
- * 翻訳側に現れた、原文と一致しない箇所。
+ * A place on the translation side that does not match the source text.
  *
- * 既定ではすべて違反である（I8: 翻訳は原文と同じ構造を持つ）。ただし現実の投稿稿は、
- * 原文に無いブロックを足す・リポジトリ内部の名前を落とす・数式中の `\text{}` の中身を訳す、
- * といった**意図した差**を持ちうる。それらを「検査を緩める」ことで通すと、意図しない
- * 訳し落としまで一緒に通ってしまう。そこで差を 1 件ずつ allowance へ渡し、
- * **説明できなかったものだけ**を違反として残す。
+ * By default all of them are violations (I8: a translation has the same structure as the source text). However, real
+ * submitted manuscripts can have **intended divergences**, such as adding blocks not in the source text, dropping names
+ * internal to the repository, or translating the contents of `\text{}` in math. Letting those through by "loosening the check"
+ * would also let unintended omissions in translation through. So each divergence is passed to the allowance one at a time,
+ * and **only those that could not be explained** remain as violations.
  */
 export type TranslationDivergence =
   | { kind: 'translation_only_segment'; locale: Locale; segmentKey: string }
@@ -131,9 +131,9 @@ export type TranslationDivergence =
       kind: 'node_structure'
       locale: Locale
       segmentKey: string
-      /** ブロック id（ノートの比較ではノート id）。 */
+      /** Block id (note id when comparing notes). */
       blockId: string
-      /** `statement` / `proof` / `content` / `caption` / `body` のいずれか。 */
+      /** One of `statement` / `proof` / `content` / `caption` / `body`. */
       field: string
       source: readonly StructuralNode[]
       translation: readonly StructuralNode[]
@@ -147,20 +147,20 @@ export type TranslationDivergence =
       translation: Readonly<Record<string, unknown>>
     }
 
-/** allowance の答え。説明したと答えるなら、**空でない理由**を必ず添える。 */
+/** The allowance's answer. If it answers that it explained, it must always attach **a non-empty reason**. */
 export type DivergenceVerdict = { explained: false } | { explained: true; reason: string }
 
 export type LocalizationAllowance = {
   /**
-   * 翻訳ごとに値が変わってよい意味メタデータのキー（散文で書かれたメタデータなど）。
-   * **値は比較しないが、有無は必ず一致していなければならない**（片方だけ宣言が消えるのは喪失）。
+   * Keys of semantic metadata whose values may differ per translation (metadata written in prose, etc.).
+   * **Values are not compared, but presence must always match** (a declaration disappearing on one side only is a loss).
    */
   localeSpecificMetaKeys?: readonly string[]
-  /** 上記以外の差の説明。省略時は「何も説明しない」＝すべて違反。 */
+  /** Explanation of other divergences. When omitted, "explains nothing" = everything is a violation. */
   explain?: (divergence: TranslationDivergence) => DivergenceVerdict
 }
 
-/** locale ごとの allowance。宣言の無い locale は一切の差を許さない。 */
+/** Allowances per locale. A locale without a declaration permits no divergence at all. */
 export type LocalizationAllowances = Readonly<Record<string, LocalizationAllowance>>
 
 export const availableLocalesOf = <L extends string, M>(
@@ -168,10 +168,10 @@ export const availableLocalesOf = <L extends string, M>(
 ): readonly Locale[] => localized.localizations.map((entry) => entry.locale)
 
 /**
- * 既存の単一ロケール RevisionSnapshot をローカライズ集約へ適応する。
+ * Adapts an existing single-locale RevisionSnapshot into the localization aggregate.
  *
- * 既存プロジェクトの `content/` / `notes/` はこの関数を通すだけで、原文ロケール 1 件の
- * 文書として新しい入口を使える。元の `RevisionSnapshot` 自体は変更も複製もされない。
+ * An existing project's `content/` / `notes/` can use the new entry point as a document with a single source locale
+ * just by passing through this function. The original `RevisionSnapshot` itself is neither modified nor copied.
  */
 export const asSingleLocaleRevision = <L extends string, M>(
   revision: RevisionSnapshot<L, M>,
@@ -183,8 +183,8 @@ export const asSingleLocaleRevision = <L extends string, M>(
 })
 
 /**
- * ロケールごとの文書構造を比較するための表示。値そのものを埋め込まず、
- * 診断で比較対象を特定できる形にする。
+ * A representation for comparing document structure across locales. It does not embed the values themselves,
+ * but takes a form that lets diagnostics identify what was compared.
  */
 const kindOf = (value: unknown): string => {
   if (Array.isArray(value)) return `array(${value.length})`
@@ -195,7 +195,7 @@ const kindOf = (value: unknown): string => {
 const sameStringArray = (left: readonly string[], right: readonly string[]): boolean =>
   left.length === right.length && left.every((value, index) => value === right[index])
 
-/** JSON 相当の意味メタデータを比較する。体裁・文言以外を黙って差し替えないため。 */
+/** Compares JSON-like semantic metadata, so that nothing other than presentation and wording is silently replaced. */
 const deeplyEqual = (left: unknown, right: unknown): boolean => {
   if (Object.is(left, right)) return true
   if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') {
@@ -241,11 +241,11 @@ export type StructuralNode =
     }
 
 /**
- * 翻訳で変わる文字列を除いたノード骨格。
+ * The node skeleton with the strings that change in translation removed.
  *
- * text / todo はロケール固有であり、これらだけで構成された paragraph / list は語順・
- * 文分割を変えられる。そのため骨格から取り除く。一方、数式・参照・引用・画像を含む
- * paragraph / list はそれらの親子関係自体が意味を持つので、コンテナを残して比較する。
+ * text / todo are locale-specific, and a paragraph / list made up only of them may change word order and
+ * sentence splitting, so they are removed from the skeleton. On the other hand, in a paragraph / list containing
+ * math, references, citations, or images, the parent-child relations themselves carry meaning, so the container is kept and compared.
  */
 export const structuralNodesOf = <L extends string>(nodes: readonly Node<L>[]): StructuralNode[] => {
   const structural: StructuralNode[] = []
@@ -280,7 +280,7 @@ export const structuralNodesOf = <L extends string>(nodes: readonly Node<L>[]): 
         break
       }
       case 'diagram': {
-        // 図式は箱・枠・矢印・位置と題の数式が骨格であり、題の地の文だけが翻訳で変わる。
+        // For a diagram, the boxes, groups, edges, positions, and math in titles are the skeleton; only the running text of titles changes in translation.
         const mathOf = (title: readonly DiagramLabelNode[]): string[] =>
           title.flatMap((part) => (part.type === 'math' ? [part.tex] : []))
         structural.push({
@@ -312,8 +312,8 @@ const theoremMetaOf = <L extends string, M>(block: Block<L, M>): Record<string, 
     statement: _statement,
     proof: _proof,
     origin: _origin,
-    // 身分は入力言語の第一級のフィールドなので、意味メタデータの袋には入れない
-    // （`localeSpecificMetaKeys` で翻訳ごとに変えてよい対象にはならない。下で個別に照合する）。
+    // standing is a first-class field of the input language, so it does not go into the bag of semantic metadata
+    // (it cannot be made something that may differ per translation via `localeSpecificMetaKeys`; it is checked separately below).
     standing: _standing,
     ...meta
   } = block
@@ -321,8 +321,8 @@ const theoremMetaOf = <L extends string, M>(block: Block<L, M>): Record<string, 
 }
 
 /**
- * 比較の文脈。issue 収集先と、その locale に宣言された allowance を一緒に運ぶ。
- * 引数の列を増やさないためだけの入れ物であり、判断はしない。
+ * The comparison context. Carries the destination for collected issues together with the allowance declared for that locale.
+ * It is a container only to avoid lengthening the argument list, and makes no decisions.
  */
 type CompareContext = {
   locale: Locale
@@ -348,10 +348,10 @@ const addDrift = (
 }
 
 /**
- * 差を allowance へ 1 件渡し、説明されたかどうかを返す。
+ * Passes one divergence to the allowance and returns whether it was explained.
  *
- * 「説明した」と答えたのに理由が空なら、それは説明ではないので違反として残す
- * （理由の無い免除は、検査に穴を開けたことが後から読めなくなる）。
+ * If it answered "explained" but the reason is empty, that is not an explanation, so it remains a violation
+ * (with an exemption without a reason, the fact that a hole was opened in the check cannot be read later).
  */
 const explainedByAllowance = (
   context: CompareContext,
@@ -419,17 +419,17 @@ const compareNotes = <L extends string>(
         translatedNote.targets,
       )
     }
-    // title は完全にロケール固有。body は本文と同じノード境界で比較する。
+    // title is entirely locale-specific. body is compared with the same node boundaries as the body text.
     compareNodes(sourceNote.body, translatedNote.body, context, sourceNote.id, 'body', `${notePath}.body`)
   })
 }
 
 /**
- * 意味メタデータの比較。
+ * Comparison of semantic metadata.
  *
- * `localeSpecificMetaKeys` に挙げたキーだけは**値ではなく有無**を比べる（散文で書かれた
- * メタデータは翻訳の対象だが、宣言そのものが片方から消えるのは喪失である）。
- * 残りのキーは完全一致を求め、食い違えば allowance へ回す。
+ * Only for the keys listed in `localeSpecificMetaKeys` is **presence rather than value** compared (metadata written in prose
+ * is subject to translation, but the declaration itself disappearing from one side is a loss).
+ * The remaining keys must match exactly; if they differ, they are passed to the allowance.
  */
 const compareMeta = <L extends string, M>(
   sourceBlock: Block<L, M>,
@@ -487,8 +487,8 @@ const comparePairedBlock = <L extends string, M>(
     if (sourceBlock.level !== translatedBlock.level) {
       addDrift(context.issues, context.locale, `${blockPath}.level`, sourceBlock.level, translatedBlock.level)
     }
-    // TitleContent（text / tex のいずれも）はロケール固有。形の検証は各 locale の
-    // RuntimeSchema が済ませるので、ここでは比較しない。
+    // TitleContent (both text and tex) is locale-specific. Shape validation is done by each locale's
+    // RuntimeSchema, so it is not compared here.
     return
   }
   if (sourceBlock.kind === 'figure' && translatedBlock.kind === 'figure') {
@@ -516,7 +516,7 @@ const comparePairedBlock = <L extends string, M>(
     translatedBlock.kind !== 'heading' &&
     translatedBlock.kind !== 'figure'
   ) {
-    // 身分は言語に依らない構造である。翻訳で主定理がサブ定理に変わることは訳の問題ではない。
+    // standing is language-independent structure. A main theorem becoming a sub-theorem in translation is not a matter of translation.
     if (standingOf(sourceBlock) !== standingOf(translatedBlock)) {
       addDrift(
         context.issues,
@@ -547,8 +547,8 @@ const comparePairedBlock = <L extends string, M>(
 }
 
 /**
- * key で引ける索引を作る。同じ key が 2 度現れたら対応が一意に決まらないので違反にする
- * （後勝ちで黙って上書きすると、余った側が「翻訳限定」として現れず検査が無音になる）。
+ * Builds an index looked up by key. If the same key appears twice the correspondence is not uniquely determined, so it is a violation
+ * (silently overwriting with the last one would keep the leftover from appearing as "translation-only" and silence the check).
  */
 const indexByKey = <T>(
   values: readonly T[],
@@ -569,7 +569,7 @@ const indexByKey = <T>(
   return index
 }
 
-/** 原文と翻訳の双方に在るものの相対順が一致していること。 */
+/** The relative order of what exists in both the source text and the translation matches. */
 const compareOrder = (
   sourceKeys: readonly string[],
   translationKeys: readonly string[],
@@ -670,8 +670,8 @@ const compareSegments = <L extends string, M>(
       issues.push({ code: 'unexplained_translation_only_segment', locale, segmentKey: segment.key })
       continue
     }
-    // セグメントごと認めた場合でも、**中のブロックは 1 件ずつ**理由を要求する。
-    // でないと、認めたファイルへ後からブロックを足すだけで無審査に通ってしまう。
+    // Even when a whole segment is allowed, a reason is required **for each block inside**.
+    // Otherwise, merely adding blocks to an allowed file later would let them through without review.
     compareBlocks([], segment.blocks, context, `segments:${segment.key}.blocks`)
   }
   compareOrder(
@@ -684,17 +684,17 @@ const compareSegments = <L extends string, M>(
 }
 
 /**
- * 型付きのローカライズ版に対する集約不変条件の検証。
+ * Validation of the aggregate invariants for a typed localized revision.
  *
- * raw JSON の形を検査する `validateLocalizedRevisionSnapshot` と分けることで、既に
- * TypeScript 型を持つ呼び出し側も source locale・翻訳元・構造ドリフトを必ず検査できる。
+ * Separating it from `validateLocalizedRevisionSnapshot`, which checks the shape of raw JSON, ensures that callers that
+ * already have TypeScript types also always check the source locale, translated-from locales, and structural drift.
  */
 export const validateLocalizedRevision = <L extends string, M>(
   localized: LocalizedRevisionSnapshot<L, M>,
   allowances: LocalizationAllowances = {},
 ): Result<LocalizedRevisionSnapshot<L, M>, LocalizationValidationError> => {
-  // TypeScript 上の Locale は著者側のリテラルを保つため string のままである。`as` や
-  // 動的生成で境界を迂回した値もあるので、型付き入口でも locale 値域は再確認する。
+  // In TypeScript, Locale stays a string to preserve authors' literals. Some values bypass the boundary via `as` or
+  // dynamic generation, so the typed entry point also rechecks the locale range.
   const localeValueIssues: ValidationIssue[] = []
   const checkLocale = (value: Locale, path: string): void => {
     const parsed = localeRuntimeSchema.safeParse(value)
@@ -793,8 +793,8 @@ export const validateLocalizedRevision = <L extends string, M>(
     }
   }
 
-  // 各翻訳元の連鎖を原文まで辿る。翻訳の基準文言は中間 locale に置けるが、構造の
-  // 基準は常に source locale である。循環・原文へ届かない鎖を別々に診断する。
+  // Follow each translated-from chain back to the source text. The reference wording for a translation may be in an intermediate
+  // locale, but the structural basis is always the source locale. Cycles and chains that do not reach the source text are diagnosed separately.
   for (const entry of localized.localizations) {
     if (entry.locale === localized.sourceLocale || entry.translatedFrom === null) continue
     const visited = new Set<Locale>([entry.locale])
@@ -890,11 +890,11 @@ const issuesOfZodError = (error: z.ZodError, prefix: string): ValidationIssue[] 
   }))
 
 /**
- * raw JSON をローカライズされた版として受け入れる境界。
+ * The boundary that accepts raw JSON as a localized revision.
  *
- * locale の BCP 47 形式、版・セグメントの外枠、そして各 locale の Block / Note は
- * RuntimeSchema を通す。後者を省くと、翻訳版だけ title の形が壊れても構造比較で
- * 見逃すので、必ず全 locale を個別に検査する。
+ * The BCP 47 form of locales, the outer frame of revisions and segments, and the Block / Note of each locale go through
+ * the RuntimeSchema. Skipping the latter would let the structural comparison miss a broken title shape in just a
+ * translation, so every locale is always checked individually.
  */
 export const validateLocalizedRevisionSnapshot = <L extends string = string, M = unknown>(
   value: unknown,

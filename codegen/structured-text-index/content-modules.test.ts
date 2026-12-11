@@ -6,12 +6,12 @@ import test from 'node:test'
 
 import { loadBlockFiles } from './content-modules.ts'
 
-test('章配列のdefault exportを検証し、文書順のブロック列へ正規化する', async () => {
+test('validates a default export that is an array of chapters and normalizes it into a block sequence in document order', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'structured-latex-structure-'))
   try {
     writeFileSync(join(dir, 'chapter.ts'), `
 export default [{
-  kind: 'section', id: 'chapter', labels: [], title: { text: '章' }, children: [{
+  kind: 'section', id: 'chapter', labels: [], title: { text: 'Chapter' }, children: [{
     role: 'primary', element: {
       kind: 'elementGroup', id: 'main-definition-group',
       focus: { kind: 'definition', id: 'main-definition', labels: [], statement: [] },

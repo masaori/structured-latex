@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * SSOT（`domain-model/entities/`）から framework-agnostic な Entity Definition と
- * Relation を生成する（docs/architecture-overview.md「コード生成」）。
+ * Generates framework-agnostic Entity Definitions and Relations from the SSOT (`domain-model/entities/`)
+ * (docs/architecture-overview.md, "Code generation").
  *
- * 生成の順序は「SSOT 読込 → 宣言の解決（storage を relation graph と突合・検証）→ 生成」。
- * 解決を先に走らせ、抜け漏れ・曖昧をこの段で落としてから生成に入る。
+ * The order is "load the SSOT, resolve the declarations (reconcile and validate storage against the relation graph), generate".
+ * Resolution runs first, so that omissions and ambiguities are rejected at that stage before generation starts.
  *
- *   node codegen/entity-definitions/cli.ts           生成（書き込み）
- *   node codegen/entity-definitions/cli.ts --check   現物との一致だけ検査（CI 用）
+ *   node codegen/entity-definitions/cli.ts           generate (write)
+ *   node codegen/entity-definitions/cli.ts --check   only check that the files on disk match (for CI)
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -29,7 +29,7 @@ const relations = generateRelations(definitions)
 const storage = resolveStorage(definitions, storageAssignments)
 if (!storage.success) {
   console.error(
-    `storage 宣言が SSOT と一致しない [${storage.error.code}]: ${storage.error.entities.join(', ')}`,
+    `storage declarations do not match the SSOT [${storage.error.code}]: ${storage.error.entities.join(', ')}`,
   )
   process.exit(1)
 }
@@ -52,8 +52,8 @@ if (process.argv.includes('--check')) {
     }
     if (current !== render(output.value)) {
       console.error(
-        `${output.path} が entities/ の実状と一致していない。` +
-          '\n  修正: node codegen/entity-definitions/cli.ts',
+        `${output.path} does not match the actual entities/.` +
+          '\n  fix: node codegen/entity-definitions/cli.ts',
       )
       process.exit(1)
     }

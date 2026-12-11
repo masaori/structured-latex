@@ -1,9 +1,9 @@
 /**
- * ローカライズされた版を locale 指定で解決する入口。
+ * The entry point that resolves a localized revision for a specified locale.
  *
- * 採番・参照解決・ノート配置の実装を複製しない。選択した locale の既存
- * `RevisionSnapshot` を `resolve` / `resolveTolerantly` へそのまま渡し、解決済み
- * 文書へロケール文脈だけを付加する。
+ * It does not duplicate the implementation of numbering, reference resolution, or note placement. It passes
+ * the existing `RevisionSnapshot` of the selected locale as is to `resolve` / `resolveTolerantly`, and only adds
+ * the locale context to the resolved document.
  */
 
 import { err, ok, type Result } from '../result.ts'
@@ -39,7 +39,7 @@ export type LocalizedResolution = Omit<Resolution, 'document'> & {
 
 export type LocalizedResolveError = LocalizationValidationError | MissingTranslationError | ResolveError
 
-/** 公開 API の要求 locale も、ローカライゼーション集約と同じ値域で検査する。 */
+/** The locale requested through the public API is also checked against the same range as the localization aggregate. */
 const validateRequestedLocale = (locale: string): Result<Locale, LocalizationValidationError> => {
   const parsed = localeRuntimeSchema.safeParse(locale)
   return parsed.success
@@ -91,8 +91,8 @@ const withLocale = (
 })
 
 /**
- * 厳格なローカライズ解決。ローカライズ集約の不変条件も、選択した locale 内の
- * 参照・採番不変条件も満たす場合にだけ解決済み文書を返す。
+ * Strict localized resolution. Returns a resolved document only when both the invariants of the localization
+ * aggregate and the reference / numbering invariants within the selected locale hold.
  */
 export const resolveLocalized = <L extends string, M>(
   localized: LocalizedRevisionSnapshot<L, M>,
@@ -121,11 +121,11 @@ export const resolveLocalized = <L extends string, M>(
 }
 
 /**
- * 寛容なローカライズ解決。
+ * Tolerant localized resolution.
  *
- * locale 集約自体が壊れている、または要求 locale が無い場合は比較基準・入力が決まらない
- * ので Result のエラーにする。集約が正しければ、選択された文書内の不備については既存の
- * `resolveTolerantly` と同じく文書と diagnostics を必ず返す。
+ * If the locale aggregate itself is broken, or the requested locale is missing, the basis of comparison and the input
+ * cannot be determined, so it is a Result error. If the aggregate is correct, then for defects within the selected document
+ * it always returns the document and diagnostics, just like the existing `resolveTolerantly`.
  */
 export const resolveLocalizedTolerantly = <L extends string, M>(
   localized: LocalizedRevisionSnapshot<L, M>,

@@ -1,27 +1,27 @@
 /**
- * 認可の主体まわりの entity（docs/authorization-strategy.md §1, §2）。
+ * Entities around the subjects of authorization (docs/authorization-strategy.md §1, §2).
  *
- * 認証は IdP へ委譲し、domain-model が持つのは「誰か」を指す参照だけである。
- * 顧客側 actor（User / Account）と運営側 actor（Operator）は別 entity に分ける。
+ * Authentication is delegated to the IdP; domain-model holds only references that point to "someone".
+ * Customer-side actors (User / Account) and operator-side actors (Operator) are separate entities.
  */
 
 import { entity } from '@masaori/zod-to-entity-definitions'
 import { z } from 'zod'
 
-/** 所有判定の主体（owner subject）。文書とテーマを所有する。 */
+/** The subject of ownership checks (owner subject). Owns documents and themes. */
 export const User = entity({
   name: 'User',
-  description: '著者・組み込み開発者。文書とテーマの所有者',
+  description: 'An author or integrator. The owner of documents and themes',
   columns: {
     id: z.string().pk(),
     displayName: z.string(),
   },
 })
 
-/** 認証済みであることを表す entity。IdP の外部 ID をここで受ける。 */
+/** The entity representing being authenticated. Receives the IdP's external ID. */
 export const Account = entity({
   name: 'Account',
-  description: 'IdP で認証された利用者アカウント。externalId は IdP 側の識別子',
+  description: 'A user account authenticated by the IdP. externalId is the identifier on the IdP side',
   columns: {
     id: z.string().pk(),
     userId: z.string().ref(User),
@@ -29,10 +29,10 @@ export const Account = entity({
   },
 })
 
-/** 運営側 actor。admin 判定に使う。 */
+/** The operator-side actor. Used for admin checks. */
 export const Operator = entity({
   name: 'Operator',
-  description: '運営。admin 判定の主体',
+  description: 'The operator. The subject of admin checks',
   columns: {
     id: z.string().pk(),
     externalId: z.string().unique(),
@@ -40,13 +40,13 @@ export const Operator = entity({
 })
 
 /**
- * 認可の実行主体。**永続化しない projected entity**（storage: projected）。
- * 認証ミドルウェアが外部 ID を解決して組み立てる。
- * 派生述語は参照の有無から導出する（`accountId != null` ⇒ authenticated 等）。
+ * The acting subject of authorization. **A projected entity that is not persisted** (storage: projected).
+ * The authentication middleware resolves the external ID and assembles it.
+ * Derived predicates are derived from the presence of references (`accountId != null` => authenticated, etc.).
  */
 export const Requester = entity({
   name: 'Requester',
-  description: '認可の実行主体（projected。永続化しない）',
+  description: 'The acting subject of authorization (projected; not persisted)',
   columns: {
     userId: z.string().ref(User).nullable(),
     accountId: z.string().ref(Account).nullable(),

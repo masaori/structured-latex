@@ -1,18 +1,18 @@
 /**
- * L1（入力言語）を、あるプロジェクトのラベル集合 `L` とメタデータ `M` で具体化するファクトリ。
+ * A factory that instantiates L1 (the input language) with a project's label set `L` and metadata `M`.
  *
- * このシステムが提供するのは**スキーマの実体ではなくファクトリと生成器**である
- * （docs/domain-model.md §5.4）。ラベルのユニオン型と文書集約モジュールは
- * プロジェクトの内容に強く結びつくので、生成物としてプロジェクト側に置く。
+ * What this system provides is **a factory and a generator, not the schema itself**
+ * (docs/domain-model.md §5.4). The label union type and the document aggregate module are
+ * tightly bound to the project's content, so they live on the project side as generated files.
  *
- * ここから出るのは「`L` に依存するもの」だけである。ノードの構築子（`text` / `math` /
- * `paragraph` …）は `L` に依存しないので `./node.ts` から直接 import する。
- * 同じものを 2 経路で import できる状態を作らない。
+ * Only "things that depend on `L`" come out of here. Node constructors (`text` / `math` /
+ * `paragraph` ...) do not depend on `L`, so they are imported directly from `./node.ts`.
+ * We do not create a state where the same thing can be imported by two paths.
  *
- * **この関数は実行時検証を行わない。** 実行時検証は `./validate.ts` の 1 か所に集約し、
- * Result で返す（docs/error-handling-strategy.md が throw による伝搬を禁じている）。
- * 先行実装は `defineBlocks` の中で throw していたが、それだと検証の入口が
- * 「定義時」と「受け入れ時」の 2 つに割れる。
+ * **This function performs no runtime validation.** Runtime validation is concentrated in one place,
+ * `./validate.ts`, and returns a Result (docs/error-handling-strategy.md forbids propagation by throw).
+ * The predecessor implementation threw inside `defineBlocks`, but that splits the entry point of
+ * validation in two: "at definition" and "at upload".
  */
 
 import type { Block, Note } from './block.ts'
@@ -22,38 +22,38 @@ import type { NoDuplicateBlockId, NoDuplicateLabel, NoDuplicateNoteId } from './
 
 export type StructuredTextSchema<L extends string, M> = {
   /**
-   * 1 セグメント分のブロック列を定義する。**配列の並びが文書順の正準表現**。
+   * Defines the block list of one segment. **The order of the array is the canonical representation of document order**.
    *
-   * 引数を `T & readonly Block<L, M>[]` という交差にしてあるのは、`const` 型引数だけだと
-   * 余剰プロパティ検査（`proof` を `proofs` と打ち間違える等）が効かなくなるため
-   * （先行実装で実測済み。docs/type-coverage.md）。
+   * The argument is the intersection `T & readonly Block<L, M>[]` because with only a `const` type parameter
+   * excess property checks (such as mistyping `proof` as `proofs`) stop working
+   * (measured in the predecessor implementation; docs/type-coverage.md).
    */
   defineBlocks: <const T extends readonly Block<L, M>[]>(
     blocks: T & readonly Block<L, M>[] & NoDuplicateBlockId<T> & NoDuplicateLabel<T>,
   ) => T
 
-  /** 1 セグメント分の参照用ノート列を定義する。ノートは文書本体ではない（I5）。 */
+  /** Defines the note list of one segment. Notes are not part of the document body (I5). */
   defineNotes: <const T extends readonly Note<L>[]>(
     notes: T & readonly Note<L>[] & NoDuplicateNoteId<T>,
   ) => T
 
-  /** 節・要素グループ・主要／補助所属を明示した文書構造を定義する。 */
+  /** Defines a document structure that states sections, element groups, and primary / supporting membership explicitly. */
   defineDocumentStructure: <const T extends DocumentStructure<L, M>>(document: T) => T
 
-  /** 巨大文書を章単位で型検査し、TypeScript の単一リテラル比較予算を超えないようにする。 */
+  /** Type-checks a huge document chapter by chapter, so as not to exceed TypeScript's budget for comparing a single literal. */
   defineSection: <const T extends Section<L, M>>(section: T) => T
 
-  /** 再利用する要素グループを、それ単体で文脈型に通す。 */
+  /** Passes a reused element group through the contextual type on its own. */
   defineElementGroup: <const T extends ElementGroup<L, M>>(group: T) => T
 
-  /** 相互参照。実在しないラベルはコンパイル時に落ちる（I2 の型側の担保）。 */
+  /** Cross-reference. A nonexistent label fails at compile time (the type-side guarantee of I2). */
   ref: (target: L, label?: string) => RefNode<L>
 }
 
 /**
- * ラベル集合 `L` とメタデータ `M` で入力言語を具体化する。
+ * Instantiates the input language with the label set `L` and metadata `M`.
  *
- * 使い方（プロジェクト側）:
+ * Usage (project side):
  * ```ts
  * import { createStructuredTextSchema } from '<system>/domain-model/index.ts'
  * import type { Label } from './labels.generated.ts'

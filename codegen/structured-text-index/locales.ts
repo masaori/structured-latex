@@ -1,9 +1,9 @@
 /**
- * プロジェクトが宣言する翻訳ソースの読み込み。
+ * Loading of the translation sources a project declares.
  *
- * `content/` / `notes/` は常に原文ロケールであり、設定が無い既存プロジェクトは
- * 暗黙に日本語だけを持つ。翻訳を追加するプロジェクトだけが `locales.config.ts` を
- * 置き、翻訳の入力ディレクトリと翻訳元を明示する。
+ * `content/` / `notes/` are always in the source locale, and an existing project without a config
+ * implicitly has Japanese only. Only projects that add translations place a `locales.config.ts`
+ * that states the input directories and the translated-from locale of each translation.
  */
 
 import { existsSync } from 'node:fs'
@@ -16,15 +16,15 @@ import type { Locale } from '../../domain-model/structured-text/locale.ts'
 export type TranslationSource = {
   locale: Locale
   translatedFrom: Locale
-  /** プロジェクト root からの相対パス。 */
+  /** Path relative to the project root. */
   contentDir: string
-  /** 省略時は翻訳ノート無し。 */
+  /** If omitted, the translation has no notes. */
   notesDir?: string
   /**
-   * 原文と一致しない差のうち、このプロジェクトが**理由つきで**認めるもの。
+   * The differences from the source text that this project allows **with a reason**.
    *
-   * 省略時は一切の差を認めない（既定は I8 の厳格な構造一致）。宣言しても、
-   * 宣言した規則で説明できない差が 1 件でも残れば違反になる。
+   * If omitted, no difference is allowed (the default is the strict structural match of I8). Even when declared,
+   * a single remaining difference that the declared rules cannot explain is a violation.
    */
   allowance?: LocalizationAllowance
 }
@@ -43,25 +43,25 @@ const isRelativeDirectory = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && !value.startsWith('/') && !value.split('/').includes('..')
 
 const invalid = (message: string): never => {
-  throw new TypeError(`locales.config.ts が不正: ${message}`)
+  throw new TypeError(`invalid locales.config.ts: ${message}`)
 }
 
 const parseConfig = (value: unknown): ProjectLocalizationConfig => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) invalid('オブジェクトでなければならない')
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) invalid('must be an object')
   const config = value as { sourceLocale?: unknown; translations?: unknown }
   const sourceLocale = config.sourceLocale
   const translations = config.translations
   if (typeof sourceLocale !== 'string' || sourceLocale.length === 0) {
-    invalid('sourceLocale は空でない文字列でなければならない')
+    invalid('sourceLocale must be a non-empty string')
   }
-  if (!Array.isArray(translations)) invalid('translations は配列でなければならない')
+  if (!Array.isArray(translations)) invalid('translations must be an array')
   const parsedSourceLocale = sourceLocale as string
   const parsedTranslations = translations as unknown[]
   return {
     sourceLocale: parsedSourceLocale,
     translations: parsedTranslations.map((translation, index): TranslationSource => {
       if (typeof translation !== 'object' || translation === null || Array.isArray(translation)) {
-        invalid(`translations[${index}] はオブジェクトでなければならない`)
+        invalid(`translations[${index}] must be an object`)
       }
       const entry = translation as Record<string, unknown>
       const locale = entry.locale
@@ -70,20 +70,20 @@ const parseConfig = (value: unknown): ProjectLocalizationConfig => {
       const notesDir = entry.notesDir
       const allowance = entry.allowance
       if (typeof locale !== 'string' || locale.length === 0) {
-        invalid(`translations[${index}].locale は空でない文字列でなければならない`)
+        invalid(`translations[${index}].locale must be a non-empty string`)
       }
       if (typeof translatedFrom !== 'string' || translatedFrom.length === 0) {
-        invalid(`translations[${index}].translatedFrom は空でない文字列でなければならない`)
+        invalid(`translations[${index}].translatedFrom must be a non-empty string`)
       }
       if (!isRelativeDirectory(contentDir)) {
-        invalid(`translations[${index}].contentDir は project root 配下の相対パスでなければならない`)
+        invalid(`translations[${index}].contentDir must be a relative path under the project root`)
       }
       if (notesDir !== undefined && !isRelativeDirectory(notesDir)) {
-        invalid(`translations[${index}].notesDir は project root 配下の相対パスでなければならない`)
+        invalid(`translations[${index}].notesDir must be a relative path under the project root`)
       }
       if (allowance !== undefined) {
         if (typeof allowance !== 'object' || allowance === null || Array.isArray(allowance)) {
-          invalid(`translations[${index}].allowance はオブジェクトでなければならない`)
+          invalid(`translations[${index}].allowance must be an object`)
         }
         const declared = allowance as { localeSpecificMetaKeys?: unknown; explain?: unknown }
         if (
@@ -91,10 +91,10 @@ const parseConfig = (value: unknown): ProjectLocalizationConfig => {
           (!Array.isArray(declared.localeSpecificMetaKeys) ||
             declared.localeSpecificMetaKeys.some((key) => typeof key !== 'string' || key === ''))
         ) {
-          invalid(`translations[${index}].allowance.localeSpecificMetaKeys は空でない文字列の配列`)
+          invalid(`translations[${index}].allowance.localeSpecificMetaKeys must be an array of non-empty strings`)
         }
         if (declared.explain !== undefined && typeof declared.explain !== 'function') {
-          invalid(`translations[${index}].allowance.explain は関数でなければならない`)
+          invalid(`translations[${index}].allowance.explain must be a function`)
         }
       }
       return {
@@ -108,7 +108,7 @@ const parseConfig = (value: unknown): ProjectLocalizationConfig => {
   }
 }
 
-/** 設定無しは既存プロジェクト互換の原文 ja だけとして扱う。 */
+/** Without a config, the project is treated as having only source locale ja (compatible with existing projects). */
 export const loadProjectLocalizationConfig = async (
   projectDir: string,
 ): Promise<ProjectLocalizationConfig> => {
@@ -118,11 +118,11 @@ export const loadProjectLocalizationConfig = async (
   return parseConfig(module.default)
 }
 
-/** 設定した相対ディレクトリが project root から逃げないことを二重に確認する。 */
+/** Double-checks that a configured relative directory does not escape the project root. */
 export const directoryFromProject = (projectDir: string, path: string): string => {
   const directory = join(projectDir, path)
   if (relative(projectDir, directory).split('/').includes('..')) {
-    invalid(`${path} が project root の外を指している`)
+    invalid(`${path} points outside the project root`)
   }
   return directory
 }

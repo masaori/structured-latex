@@ -1,15 +1,15 @@
-# インフラ
+# Infrastructure
 
-アプリケーションを動かすインフラ（クラウドリソース、ネットワーク、権限等）の方針。
-言語・フレームワークの選定（[言語選択](./language-selection.md)）とは別の軸として定める。
+Policy for the infrastructure that runs the application (cloud resources, networking, permissions, etc.).
+It is defined as an axis separate from the choice of languages and frameworks ([Language selection](./language-selection.md)).
 
 ## Infrastructure as Code
 
-- **インフラは Terraform で記述する**。コンソールでの手動構築をやめ、構成をコード化してレビュー・再現を可能にする。
-- 選定したリソース（コンピュート / DB / ストレージ / ネットワーク / 権限等）は必ず Terraform に落とし、コンソールでの手動操作を残さない。
-- Terraform の定義は monorepo の `infra/` に置く（[アーキテクチャ概要](./architecture-overview.md) のモノレポ構成を参照）。
+- **Infrastructure is written in Terraform.** Stop building things by hand in the console, and codify the configuration so it can be reviewed and reproduced.
+- Every selected resource (compute / DB / storage / network / permissions, etc.) must be expressed in Terraform; leave no manual console operations behind.
+- Terraform definitions live in `infra/` of the monorepo (see the monorepo layout in [Architecture overview](./architecture-overview.md)).
 
-## クラウドベンダー
+## Cloud vendor
 
-- **クラウドベンダーはプロジェクトによる** が、**特に指定がなければ Google Cloud を使用する**。
-- ベンダー固有のサービス選定はプロジェクトごとに決める。決めた結果は上記のとおり Terraform に落とす。
+- **The cloud vendor depends on the project**, but **use Google Cloud unless otherwise specified**.
+- The choice of vendor-specific services is made per project. The result is expressed in Terraform, as above.

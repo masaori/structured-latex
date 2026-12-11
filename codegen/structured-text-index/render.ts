@@ -1,14 +1,14 @@
 /**
- * 生成物のレンダリング（純関数。決定性・冪等性を持つ）。
+ * Rendering of the generated files (pure functions; deterministic and idempotent).
  *
- * 生成するのは 2 つ:
- *   1. `labels.generated.ts`   … 実在するラベルのユニオン型 `Label`
- *   2. `document.generated.ts` … 全ファイルを 1 本のタプル型へ連結し、
- *                                **ファイルを跨いだ一意性**をコンパイル時に主張するモジュール
+ * Two files are generated:
+ *   1. `labels.generated.ts`   … the union type `Label` of the labels that exist
+ *   2. `document.generated.ts` … a module that concatenates all files into one tuple type and
+ *                                asserts **uniqueness across files** at compile time
  *
- * なぜ 2 が要るか: 1 ファイル内の重複は `defineBlocks` の型引数で落とせるが、
- * **ファイルを跨いだ重複**は、その 2 ファイルを同時に見る場所が無いと型で判定できない。
- * 全ファイルを import して連結する生成モジュールが、その「同時に見る場所」になる。
+ * Why 2 is needed: duplicates within one file can be rejected by the type argument of `defineBlocks`,
+ * but **duplicates across files** cannot be detected by types unless there is a place that sees both files at once.
+ * The generated module, which imports and concatenates all files, is that "place that sees them at once".
  */
 
 const identifierFor = (prefix: string, fileName: string): string =>
@@ -22,23 +22,23 @@ export const renderLabels = (
   const translationOnlyBody = sortedTranslationOnlyLabels
     .map((label) => `  ${JSON.stringify(label)},`)
     .join('\n')
-  return `// 自動生成ファイル — 直接編集しない。
-// 生成元: content/ の全ブロックの labels（と、翻訳ロケールにしか無いブロックの labels）
-// 再生成: node <system>/codegen/structured-text-index/cli.ts --project <このディレクトリ>
+  return `// Generated file — do not edit by hand.
+// Generated from: the labels of all blocks in content/ (and the labels of blocks that exist only in translation locales)
+// Regenerate: node <system>/codegen/structured-text-index/cli.ts --project <this directory>
 //
-// このユニオン型が「実在するラベル」の全体であり、ref() / ノートの targets は
-// これ以外を受け付けない。存在しないラベルへの参照はコンパイル時に落ちる。
+// This union type is the complete set of "labels that exist"; ref() and note targets
+// accept nothing else. A reference to a nonexistent label fails at compile time.
 
 export const ALL_LABELS = [
 ${body}
 ] as const
 
-/** content/ に実在するラベル。相互参照はこの型の値しか指せない。 */
+/** Labels that exist in content/. Cross-references can point only to values of this type. */
 export type Label = (typeof ALL_LABELS)[number]
 
 /**
- * 翻訳ロケールにしか無いブロックのラベル（locales.config.ts が理由つきで認めたもの）。
- * **原文はこれを指せない**。原文から指せば、原文の解決で未解決参照になる。
+ * Labels of blocks that exist only in translation locales (those allowed, with a reason, by locales.config.ts).
+ * **The source text cannot point to these.** If the source text points to one, resolving the source text yields an unresolved reference.
  */
 export const TRANSLATION_ONLY_LABELS = [
 ${translationOnlyBody}
@@ -46,15 +46,15 @@ ${translationOnlyBody}
 
 export type TranslationOnlyLabel = (typeof TRANSLATION_ONLY_LABELS)[number]
 
-/** 翻訳ロケールの content が使うラベル。原文のラベルに翻訳限定のものを足しただけ。 */
+/** Labels used by the content of translation locales: the source-text labels plus the translation-only ones. */
 export type AnyLocaleLabel = Label | TranslationOnlyLabel
 `
 }
 
-/** 翻訳ロケール 1 件ぶんの入力（生成物へ型検査の対象として取り込む）。 */
+/** Input for one translation locale (pulled into the generated files so that it is type-checked). */
 export type TranslationRender = {
   locale: string
-  /** プロジェクト root からの相対ディレクトリ（POSIX 区切り）。 */
+  /** Directory relative to the project root (POSIX separators). */
   contentDir: string
   files: readonly string[]
 }
@@ -62,10 +62,10 @@ export type TranslationRender = {
 const localeSuffix = (locale: string): string => locale.replace(/[^A-Za-z0-9_]/g, '_')
 
 export const renderDocument = (options: {
-  /** このファイルから見た domain-model の import 指定子（例: `../../domain-model/index.ts`）。 */
+  /** Import specifier of domain-model as seen from this file (e.g. `../../domain-model/index.ts`). */
   domainModelSpecifier: string
   contentFiles: readonly string[]
-  /** 木を正本にするファイル。未指定のファイルは従来のブロックタプル。 */
+  /** Files whose source of truth is a tree. Files not listed are plain block tuples. */
   structuredContent?: Readonly<Record<string, 'sections' | 'documentStructure'>>
   noteFiles: readonly string[]
   translations?: readonly TranslationRender[]
@@ -115,7 +115,7 @@ export const renderDocument = (options: {
         .map((file) => `  ...typeof ${identifierFor(`blocks_${suffix}`, file)},`)
         .join('\n')
       return `
-/** 翻訳ロケール ${translation.locale} の全ブロック（文書順）。 */
+/** All blocks of translation locale ${translation.locale} (in document order). */
 export type AllBlocks_${suffix} = ${spread === '' ? '[]' : `[\n${spread}\n]`}
 
 export type _TranslationBlocksAreBlocks_${suffix} = Assert<
@@ -137,10 +137,10 @@ export type _UniqueTranslationLabels_${suffix} = AssertNoDuplicate<
     translations.length === 0
       ? ''
       : `
-/** 翻訳ロケールが実際に持つラベルの全体。 */
+/** All labels that the translation locales actually have. */
 type AllTranslationLabels = ${translationLabelUnion}
 
-/** 生成した TranslationOnlyLabel と、翻訳ロケールの実状が一致すること（両方向）。 */
+/** The generated TranslationOnlyLabel matches what the translation locales actually contain (both directions). */
 export type _NoStaleTranslationOnlyLabel = AssertNoDuplicate<
   Exclude<TranslationOnlyLabel, AllTranslationLabels>
 >
@@ -149,14 +149,14 @@ export type _NoMissingTranslationOnlyLabel = AssertNoDuplicate<
 >
 `
 
-  return `// 自動生成ファイル — 直接編集しない。
-// 生成元: content/ notes/ のファイル一覧
-// 再生成: node <system>/codegen/structured-text-index/cli.ts --project <このディレクトリ>
+  return `// Generated file — do not edit by hand.
+// Generated from: the file lists of content/ and notes/
+// Regenerate: node <system>/codegen/structured-text-index/cli.ts --project <this directory>
 //
-// 文書全体を 1 本のタプル型へ連結し、**ファイルを跨いだ一意性**をコンパイル時に主張する。
-// 1 ファイル内の重複は defineBlocks / defineNotes の型引数が落とすが、ファイル間の重複は
-// 両方を同時に見るこのモジュールでしか判定できない。実行時には誰も import しない
-// （型検査の対象に入れるためだけに存在する）。
+// Concatenates the whole document into one tuple type and asserts **uniqueness across files** at compile time.
+// Duplicates within one file are rejected by the type arguments of defineBlocks / defineNotes, but duplicates
+// across files can be detected only by this module, which sees both at once. Nothing imports it at runtime
+// (it exists only to be included in type checking).
 
 import type {
   Assert,
@@ -173,10 +173,10 @@ ${contentImports}
 ${noteImports}
 ${translationImports}
 
-/** 文書順（キー昇順 × 配列順）に連結した全ブロック。 */
+/** All blocks, concatenated in document order (ascending key × array order). */
 export type AllBlocks = ${contentSpread === '' ? '[]' : `[\n${contentSpread}\n]`}
 
-/** 全ノート。 */
+/** All notes. */
 export type AllNotes = ${noteSpread === '' ? '[]' : `[\n${noteSpread}\n]`}
 
 type AllBlockIds = BlockIdsOf<AllBlocks>
@@ -184,32 +184,32 @@ type AllNoteIds = NoteIdsOf<AllNotes>
 type AllLabels = LabelsOf<AllBlocks>
 
 /**
- * 型が壊れていないことの確認（ここが落ちたら生成物かスキーマの不整合）。
- * Assert<T extends true> の制約で包む。制約なしの "A extends B ? true : never" だと
- * 条件が偽でも「never という別名が定義されるだけ」でエラーにならない。
+ * Checks that the types are not broken (if this fails, the generated files and the schema are inconsistent).
+ * Wrapped in the constraint Assert<T extends true>. An unconstrained "A extends B ? true : never"
+ * would not error even when the condition is false; it would "just define an alias for never".
  */
 export type _BlocksAreBlocks = Assert<AllBlocks extends readonly Block<Label>[] ? true : never>
 export type _NotesAreNotes = Assert<AllNotes extends readonly Note<Label>[] ? true : never>
 
-/** content が空でないこと（I3。空なら「0 件で検証通過」という無意味な状態になる）。 */
+/** content is not empty (I3; if empty, validation would "pass with 0 items", which is meaningless). */
 export type _ContentIsNotEmpty = Assert<AllBlocks extends readonly [] ? never : true>
 
-/** ブロック id・ノート id・ラベルは文書全体で一意（I1）。重複するとその値が型エラーに出る。 */
+/** Block ids, note ids, and labels are unique across the whole document (I1). A duplicate shows its value in the type error. */
 export type _UniqueBlockIds = AssertNoDuplicate<FindDuplicate<AllBlockIds>>
 export type _UniqueNoteIds = AssertNoDuplicate<FindDuplicate<AllNoteIds>>
 export type _UniqueLabels = AssertNoDuplicate<FindDuplicate<AllLabels>>
 
-/** ノート id はブロック id とも衝突しない（アンカーが一意に決まらなくなるため）。 */
+/** Note ids do not collide with block ids either (otherwise anchors would not be uniquely determined). */
 export type _NoIdCollision = AssertNoDuplicate<FindDuplicate<[...AllBlockIds, ...AllNoteIds]>>
 
-/** labels.generated.ts と content の実状が一致すること（両方向）。 */
+/** labels.generated.ts matches what content actually contains (both directions). */
 export type _NoStaleGeneratedLabel = AssertNoDuplicate<Exclude<Label, AllLabels[number]>>
 export type _NoMissingGeneratedLabel = AssertNoDuplicate<Exclude<AllLabels[number], Label>>
 
-/** 翻訳ロケール用のラベル型は原文のラベルを必ず含む。 */
+/** The label type for translation locales always includes the source-text labels. */
 export type _AnyLocaleLabelIncludesLabel = Assert<Label extends AnyLocaleLabel ? true : never>
 
-/** 翻訳限定のラベルは原文のラベルと交わらない（交わればどちらの版のものか決まらない）。 */
+/** Translation-only labels do not intersect the source-text labels (if they did, it would be undetermined which version a label belongs to). */
 export type _TranslationOnlyLabelIsDisjoint = AssertNoDuplicate<Extract<TranslationOnlyLabel, Label>>
 ${translationSections}${translationLabelChecks}`
 }

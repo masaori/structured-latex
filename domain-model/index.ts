@@ -1,17 +1,17 @@
 /**
- * ドメインモデルの公開面。**このシステムの最下層であり、何にも依存しない。**
+ * The public surface of the domain model. **It is the lowest layer of this system and depends on nothing.**
  *
- * 3 つの層を持つ（docs/domain-model.md §5）:
- *   L1 入力言語   … structured-text/（ブロック・ノード・ラベル・ノート）
- *   L2 文書の集約 … entities/ と api-contract/（文書・版・セグメント）
- *   L3 解決済み文書 … resolved/（採番・参照解決を終えた、出力形式に中立な中間表現）
+ * It has three layers (docs/domain-model.md §5):
+ *   L1 input language       ... structured-text/ (blocks, nodes, labels, notes)
+ *   L2 document aggregate   ... entities/ and api-contract/ (documents, revisions, segments)
+ *   L3 resolved document    ... resolved/ (a format-neutral intermediate representation after numbering and reference resolution)
  *
- * レンダラー（出力器）はこの上に載るモジュールであって、逆ではない。
+ * Renderers are modules that sit on top of this, not the other way around.
  */
 
 export { assertNever, err, ok, type Result } from './result.ts'
 
-// --- L1: 入力言語 ------------------------------------------------------------
+// --- L1: input language ------------------------------------------------------
 export {
   BLOCK_KINDS,
   DEFAULT_THEOREM_STANDING,
@@ -129,7 +129,7 @@ export type {
   NoteIdsOf,
 } from './structured-text/uniqueness.ts'
 
-// --- L3: 解決済み文書 --------------------------------------------------------
+// --- L3: resolved document ---------------------------------------------------
 export {
   DEFAULT_NUMBERING_POLICY,
   type CounterKey,
@@ -191,7 +191,7 @@ export type {
   UnresolvedRef,
 } from './resolved/resolved-document.ts'
 
-// --- L2: 公開サイトの配信と受け入れの契約 ------------------------------------
+// --- L2: delivery and upload contract of the live site ------------------------
 export type {
   DocumentManifest,
   GetFragmentError,

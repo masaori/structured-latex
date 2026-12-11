@@ -1,22 +1,23 @@
 /**
- * 図式ノードの**幾何**（箱・枠・矢印の座標）を計算する、出力器に共通の 1 か所。
+ * The single place, shared by all renderers, that computes the **geometry** of a diagram node (coordinates of boxes, groups, and edges).
  *
- * HTML（SVG）と LaTeX（TikZ）はどちらもこの結果を描くだけで、座標を自分では決めない。
- * 同じ図式が出力形式ごとに違う形になる事故を、計算を 1 つにすることで構造的に防ぐ。
+ * HTML (SVG) and LaTeX (TikZ) both only draw this result and never decide coordinates themselves.
+ * Having one computation structurally prevents the same diagram from taking a different shape in each output format.
  *
- * 規則:
- *   - 箱の位置は著者が格子（列・行）で与える。自動レイアウトはしない。
- *   - 矢印は直交折れ線である。箱の下辺の中央から出て、必要なら行の間の通り道で横へ曲がり、
- *     箱の上辺の中央へ入る。曲がる通り道は、矢印の元の真下か先の真上のうち、
- *     途中の行の箱に当たらない方を選ぶ。どちらでも当たるなら描けないとして誤りを返す
- *     （箱を動かすのは著者の判断である）。
- *   - 同じ箱から出る矢印は出口を共有し、同じ箱へ入る矢印は入口を共有する（木の形に見える）。
- *     それ以外の矢印どうしが同じ線の上に重なるなら誤りを返す。
- *   - 枠の題は、枠の上辺の帯の左に置き、帯を通る矢印に届かない幅に収める。
- *   - 計算の最後に「矢印が箱にも枠の題にも重ならない」ことを検査し、破れていれば誤りを返す。
+ * Rules:
+ *   - The author gives box positions on a grid (column, row). There is no automatic layout.
+ *   - Edges are orthogonal polylines. An edge leaves from the middle of the bottom side of a box, turns horizontally
+ *     in a channel between rows if needed, and enters the middle of the top side of a box. The channel to turn in is
+ *     chosen, between directly below the edge's source and directly above its target, as the one that does not hit
+ *     a box in an intermediate row. If both would hit, the edge cannot be drawn and an error is returned
+ *     (moving boxes is the author's decision).
+ *   - Edges leaving the same box share an exit, and edges entering the same box share an entrance (they read as a tree).
+ *     If any other edges overlap on the same line, an error is returned.
+ *   - A group's title is placed at the left of the band along the top side of the group, within a width that does not reach edges passing through the band.
+ *   - At the end of the computation, it is checked that "no edge overlaps a box or a group title"; if violated, an error is returned.
  *
- * 座標の単位は抽象的な長さである（HTML では px、LaTeX では出力器が選ぶ倍率の pt）。
- * y は下向きに増える。純関数。throw しない。
+ * Coordinates are in an abstract unit of length (px in HTML; in LaTeX, pt at a scale the renderer chooses).
+ * y increases downward. Pure function; does not throw.
  */
 
 import { err, ok, type Result } from '../../domain-model/result.ts'
@@ -26,31 +27,31 @@ import type { DiagramBox, DiagramLabelNode, DiagramNode } from '../../domain-mod
 export type Point = { x: number; y: number }
 export type Rect = { x: number; y: number; width: number; height: number }
 
-/** 寸法。すべて同じ抽象単位。 */
+/** Dimensions, all in the same abstract unit. */
 export type DiagramMetrics = {
   boxWidth: number
   boxHeight: number
-  /** 隣り合う列の箱どうしの水平の隙間。 */
+  /** Horizontal gap between boxes in adjacent columns. */
   columnGap: number
-  /** 行の間で、矢印が横へ曲がる通り道の高さ（通り道が 1 本のとき）。 */
+  /** Height of the channel between rows in which edges turn horizontally (when there is one lane). */
   channelHeight: number
-  /** 同じ行の間に通り道が複数要るときの、通り道どうしの間隔。 */
+  /** Spacing between lanes when several lanes are needed between the same rows. */
   laneSpacing: number
-  /** 枠と、枠の中の箱との隙間。 */
+  /** Gap between a group and the boxes inside it. */
   groupPadding: number
-  /** 枠の題を置く帯の高さ。 */
+  /** Height of the band that holds a group's title. */
   groupTitleHeight: number
-  /** 図全体の外周の余白。 */
+  /** Margin around the whole diagram. */
   margin: number
-  /** 箱の題の、箱の左右の辺からの内側の余白。 */
+  /** Inner padding of a box title from the left and right sides of the box. */
   boxTextInset: number
-  /** 矢印と、枠の題との水平の最小の隙間。 */
+  /** Minimum horizontal gap between an edge and a group title. */
   clearance: number
   arrowLength: number
   arrowHalfWidth: number
-  /** 箱の題の文字の大きさ。 */
+  /** Font size of box titles. */
   labelFontSize: number
-  /** 枠の題の文字の大きさ。 */
+  /** Font size of group titles. */
   groupTitleFontSize: number
 }
 
@@ -74,9 +75,9 @@ export const DEFAULT_DIAGRAM_METRICS: DiagramMetrics = {
 export type LaidOutBox = {
   id: string
   title: readonly DiagramLabelNode[]
-  /** 箱の外形。 */
+  /** Outline of the box. */
   rect: Rect
-  /** 題を置く領域（外形から左右の内側の余白を除いたもの）。 */
+  /** Area for the title (the outline minus the inner left and right padding). */
   textRect: Rect
 }
 
@@ -84,18 +85,18 @@ export type LaidOutGroup = {
   id: string
   title: readonly DiagramLabelNode[]
   frame: Rect
-  /** 題を置く領域。この領域には矢印が通らない。 */
+  /** Area for the title. No edge passes through this area. */
   titleRect: Rect
 }
 
 export type LaidOutEdge = {
   from: string
   to: string
-  /** 折れ線の頂点。最後の点が矢じりの先端（矢印の先の箱の上辺）。 */
+  /** Vertices of the polyline. The last point is the arrowhead tip (on the top side of the target box). */
   points: readonly Point[]
-  /** 線として描く部分。`points` の最後の点を矢じりの付け根まで戻したもの。 */
+  /** The part drawn as a line: `points` with the last point pulled back to the base of the arrowhead. */
   shaft: readonly Point[]
-  /** 矢じり（塗りつぶす三角形。最後の点が先端）。 */
+  /** The arrowhead (a filled triangle; the last point is the tip). */
   head: readonly [Point, Point, Point]
 }
 
@@ -118,25 +119,25 @@ export type DiagramLayoutError =
   | { code: 'edge_crosses_group_title'; edge: string; groupId: string }
   | { code: 'no_room_for_group_title'; groupId: string }
 
-/** 誤りを人が読める 1 行にする（生成器がそのまま例外の文面に使う）。 */
+/** Turns an error into one human-readable line (the generator uses it as the exception message as is). */
 export const describeDiagramLayoutError = (error: DiagramLayoutError): string => {
   switch (error.code) {
     case 'invalid_diagram':
-      return `図式が不正: ${error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join(' / ')}`
+      return `invalid diagram: ${error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join(' / ')}`
     case 'unroutable_edge':
-      return `矢印 ${error.from} → ${error.to} は、途中の行の箱に当たらずには引けない（箱の位置を変える）`
+      return `edge ${error.from} → ${error.to} cannot be drawn without hitting a box in an intermediate row (move the boxes)`
     case 'overlapping_groups':
-      return `枠 ${error.groupIds[0]} と枠 ${error.groupIds[1]} が重なる`
+      return `group ${error.groupIds[0]} and group ${error.groupIds[1]} overlap`
     case 'box_inside_foreign_group':
-      return `箱 ${error.boxId} が、所属しない枠 ${error.groupId} の中にある`
+      return `box ${error.boxId} is inside group ${error.groupId}, which it does not belong to`
     case 'overlapping_edges':
-      return `矢印 ${error.edges[0]} と矢印 ${error.edges[1]} が同じ線の上に重なる`
+      return `edge ${error.edges[0]} and edge ${error.edges[1]} overlap on the same line`
     case 'edge_crosses_box':
-      return `矢印 ${error.edge} が箱 ${error.boxId} に重なる`
+      return `edge ${error.edge} overlaps box ${error.boxId}`
     case 'edge_crosses_group_title':
-      return `矢印 ${error.edge} が枠 ${error.groupId} の題に重なる`
+      return `edge ${error.edge} overlaps the title of group ${error.groupId}`
     case 'no_room_for_group_title':
-      return `枠 ${error.groupId} の題を置く幅が無い（矢印が枠の左端の近くを通っている）`
+      return `no room for the title of group ${error.groupId} (an edge passes near the left side of the group)`
   }
 }
 
@@ -155,8 +156,8 @@ const intersectsInterior = (segment: Segment, rect: Rect): boolean => {
   const maxX = Math.max(segment.a.x, segment.b.x)
   const minY = Math.min(segment.a.y, segment.b.y)
   const maxY = Math.max(segment.a.y, segment.b.y)
-  // 線分は水平か垂直なので、外接矩形どうしの交わり（内部）で判定できる。
-  // 太さ 0 の線分を扱うため、線分側は閉区間、矩形側は開区間で比べる。
+  // Segments are horizontal or vertical, so the test can use the intersection (interior) of bounding rectangles.
+  // To handle zero-width segments, the segment side is compared as a closed interval and the rectangle side as an open one.
   return (
     maxX > rect.x + EPSILON &&
     minX < rect.x + rect.width - EPSILON &&
@@ -171,7 +172,7 @@ const rectsOverlap = (left: Rect, right: Rect): boolean =>
   left.y < right.y + right.height - EPSILON &&
   right.y < left.y + left.height - EPSILON
 
-/** 著者の格子位置から座標を計算する。 */
+/** Computes coordinates from the author's grid positions. */
 export const layoutDiagram = (
   diagram: DiagramNode,
   metrics: DiagramMetrics = DEFAULT_DIAGRAM_METRICS,
@@ -185,8 +186,8 @@ export const layoutDiagram = (
     metrics.margin + metrics.groupPadding + box.column * pitch
   const centerXOf = (box: DiagramBox): number => leftOf(box) + metrics.boxWidth / 2
 
-  // --- 経路の計画（x と、どの行の間で曲がるか）。y はまだ決めない -------------------
-  /** 行 fromRow と toRow の**間の行**の箱に、縦線 x が当たるか。 */
+  // --- Route planning (x, and between which rows to turn). y is not decided yet ---------
+  /** Whether the vertical line x hits a box in a row **between** rows fromRow and toRow. */
   const blocked = (x: number, fromRow: number, toRow: number): boolean =>
     diagram.boxes.some(
       (box) =>
@@ -198,7 +199,7 @@ export const layoutDiagram = (
 
   const plans: Plan[] = []
   for (const edge of diagram.edges) {
-    // 整合性の検査を通っているので、両端の箱は必ず在る。
+    // The consistency check has passed, so the boxes at both ends always exist.
     const from = boxById.get(edge.from) as DiagramBox
     const to = boxById.get(edge.to) as DiagramBox
     const fromX = centerXOf(from)
@@ -214,12 +215,12 @@ export const layoutDiagram = (
     }
   }
 
-  // --- 通り道の割り当て（同じ行の間で横線が重なるなら別の通り道へ） ------------------
+  // --- Lane assignment (if horizontal lines overlap between the same rows, use separate lanes) ---
   //
-  // 横線が重なる 2 本は上下に並べる。どちらを上にするかで交差の数が変わる:
-  // 上の横線の範囲に、下の横線へ降りてくる縦線（元の側）が入れば交差し、
-  // 下の横線の範囲に、上の横線から降りていく縦線（先の側）が入れば交差する。
-  // 交差の少ない方を上にする。
+  // Two edges whose horizontal lines overlap are stacked vertically. Which one goes on top changes the number of crossings:
+  // they cross if the vertical line coming down to the lower horizontal line (source side) lies within the upper line's range,
+  // and they cross if the vertical line going down from the upper horizontal line (target side) lies within the lower line's range.
+  // The order with fewer crossings puts that edge on top.
   type LaneEntry = { edgeIndex: number; min: number; max: number; fromX: number; toX: number; key: string }
   const laneOf = new Map<number, number>()
   const laneCountOfGap = new Map<number, number>()
@@ -254,7 +255,7 @@ export const layoutDiagram = (
         }
         return a.min - b.min || a.max - b.max || a.edgeIndex - b.edgeIndex
       })
-      // 先に並べたものほど上の通り道へ。重なる相手より必ず下へ置くので、上の順序が保たれる。
+      // Earlier entries go to upper lanes. Each is always placed below anything it overlaps, so the order above is preserved.
       const placed: { entry: LaneEntry; lane: number }[] = []
       for (const entry of ordered) {
         const lane = Math.max(
@@ -268,7 +269,7 @@ export const layoutDiagram = (
     }
   }
 
-  // --- 行の y ------------------------------------------------------------------
+  // --- y of rows ---------------------------------------------------------------
   const rowCount = Math.max(...diagram.boxes.map((box) => box.row)) + 1
   const groupRows = diagram.groups.map((group) => {
     const rows = diagram.boxes.filter((box) => box.group === group.id).map((box) => box.row)
@@ -297,7 +298,7 @@ export const layoutDiagram = (
     metrics.channelHeight / 2 +
     lane * metrics.laneSpacing
 
-  // --- 箱 ----------------------------------------------------------------------
+  // --- Boxes -------------------------------------------------------------------
   const boxes: LaidOutBox[] = diagram.boxes.map((box) => {
     const rect = { x: leftOf(box), y: topOf(box), width: metrics.boxWidth, height: metrics.boxHeight }
     return {
@@ -314,7 +315,7 @@ export const layoutDiagram = (
   })
   const rectOfBox = new Map(boxes.map((box) => [box.id, box.rect]))
 
-  // --- 矢印 --------------------------------------------------------------------
+  // --- Edges -------------------------------------------------------------------
   const edges: LaidOutEdge[] = diagram.edges.map((edge, edgeIndex) => {
     const fromRect = rectOfBox.get(edge.from) as Rect
     const toRect = rectOfBox.get(edge.to) as Rect
@@ -351,7 +352,7 @@ export const layoutDiagram = (
   )
   const verticalSegments = segments.filter((segment) => Math.abs(segment.a.x - segment.b.x) < EPSILON)
 
-  // --- 枠 ----------------------------------------------------------------------
+  // --- Groups ------------------------------------------------------------------
   const groups: LaidOutGroup[] = []
   for (const group of diagram.groups) {
     const members = boxes.filter((box) => boxById.get(box.id)?.group === group.id)
@@ -364,7 +365,7 @@ export const layoutDiagram = (
     const titleX = left + metrics.groupPadding
     const titleY = top + metrics.groupPadding / 2
     const titleBottom = titleY + metrics.groupTitleHeight
-    // 題の帯を縦に通る矢印のうち、いちばん左のものの手前で題を切る。
+    // Cut the title just before the leftmost edge that passes vertically through the title band.
     const limit = Math.min(
       right - metrics.groupPadding,
       ...verticalSegments
@@ -387,7 +388,7 @@ export const layoutDiagram = (
     })
   }
 
-  // --- 検査（計画どおりに描けていることを、出来上がった座標で確かめる） ---------------
+  // --- Checks (verify on the final coordinates that the plan was realized) ------------
   for (let i = 0; i < groups.length; i += 1) {
     for (let j = i + 1; j < groups.length; j += 1) {
       const left = groups[i] as LaidOutGroup
@@ -425,7 +426,7 @@ export const layoutDiagram = (
       if (left.edgeIndex === right.edgeIndex) continue
       const leftEdge = edges[left.edgeIndex] as LaidOutEdge
       const rightEdge = edges[right.edgeIndex] as LaidOutEdge
-      // 出口・入口の共有は木の幹として読める（同じ箱から出る、または同じ箱へ入る）。
+      // A shared exit or entrance reads as a tree trunk (leaving the same box or entering the same box).
       if (leftEdge.from === rightEdge.from || leftEdge.to === rightEdge.to) continue
       if (collinearOverlap(left, right)) {
         return err({ code: 'overlapping_edges', edges: [edgeName(leftEdge), edgeName(rightEdge)] })
@@ -451,7 +452,7 @@ export const layoutDiagram = (
   })
 }
 
-/** 2 本の線分が同じ直線の上で正の長さだけ重なるか。 */
+/** Whether two segments overlap by a positive length on the same line. */
 const collinearOverlap = (left: Segment, right: Segment): boolean => {
   const leftVertical = Math.abs(left.a.x - left.b.x) < EPSILON
   const rightVertical = Math.abs(right.a.x - right.b.x) < EPSILON

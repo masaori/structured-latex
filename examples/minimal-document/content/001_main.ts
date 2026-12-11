@@ -7,31 +7,32 @@ export default defineBlocks([
     kind: 'heading',
     level: 1,
     labels: ['sec:main'],
-    title: { text: '主結果' },
+    title: { text: 'Main result' },
   },
   {
     id: 'main_theorem_limit',
     kind: 'theorem',
     labels: ['thm:limit'],
-    title: { text: '極限の存在' },
-    // 非可算側を宣言したので、脱出箇所の記述が型で必須になる。
+    title: { text: 'Existence of the limit' },
+    // Because the uncountable side is declared, the type requires a description of where the escape happens.
     habitat: 'uncountable',
-    realEscape: '自由エネルギーの極限を取る箇所で ℝ を使う',
+    realEscape: 'ℝ is used where the limit of the free energy is taken',
     statement: [
       paragraph([
-        ref('def:lattice'),
-        ' の上で定義した量の極限 ',
+        'The limit ',
         math(String.raw`\lim_{n \to \infty} f_n`),
-        ' が存在する。',
+        ' of a quantity defined on ',
+        ref('def:lattice'),
+        ' exists.',
       ]),
     ],
-    proof: [paragraph([todo('証明は M3 で書く')])],
+    proof: [paragraph([todo('The proof will be written in M3')])],
   },
   {
     id: 'main_figure_lattice',
     kind: 'figure',
     labels: ['fig:lattice'],
-    content: [image('lattice.png', '2 次元格子の一部を描いた図')],
-    caption: [paragraph([ref('def:lattice'), ' の一部。'])],
+    content: [image('lattice.png', 'A drawing of part of the two-dimensional lattice')],
+    caption: [paragraph(['Part of ', ref('def:lattice'), '.'])],
   },
 ])

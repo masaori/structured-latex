@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * ラベルのユニオン型と文書集約モジュールの生成器（先行実装 `tools/generate-index.ts` の一般化）。
+ * Generator of the label union type and the document-aggregating module (a generalization of the predecessor implementation's `tools/generate-index.ts`).
  *
- *   node codegen/structured-text-index/cli.ts --project <dir>           生成（書き込み）
- *   node codegen/structured-text-index/cli.ts --project <dir> --check   現物との一致だけ検査
+ *   node codegen/structured-text-index/cli.ts --project <dir>           generate (write)
+ *   node codegen/structured-text-index/cli.ts --project <dir> --check   only check that the files on disk match
  *
- * `<dir>` は `content/`（と任意で `notes/`）を持つプロジェクトのディレクトリ。
- * 生成物は `<dir>/labels.generated.ts` と `<dir>/document.generated.ts`。
+ * `<dir>` is the directory of a project that has `content/` (and optionally `notes/`).
+ * The generated files are `<dir>/labels.generated.ts` and `<dir>/document.generated.ts`.
  */
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -42,7 +42,7 @@ const systemDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const projectIndex = process.argv.indexOf('--project')
 const projectArg = projectIndex >= 0 ? process.argv[projectIndex + 1] : undefined
 if (projectArg === undefined) {
-  console.error('使い方: node codegen/structured-text-index/cli.ts --project <dir> [--check]')
+  console.error('usage: node codegen/structured-text-index/cli.ts --project <dir> [--check]')
   process.exit(1)
 }
 const projectDir = resolvePath(process.cwd(), projectArg)
@@ -52,19 +52,19 @@ const labelsPath = join(projectDir, 'labels.generated.ts')
 const documentPath = join(projectDir, 'document.generated.ts')
 
 /**
- * 初回だけの種まき。`content/*.ts` は `labels.generated.ts` を import しているので、
- * 生成物が 1 つも無い状態では読み込めない（鶏と卵）。空のユニオンを一度だけ書いてから読む。
- * 型は消えるので、この種まきが実行時の読み込みに影響することはない。
+ * One-time seeding. `content/*.ts` imports `labels.generated.ts`, so it cannot be loaded
+ * while no generated file exists (chicken and egg). Write an empty union once, then load.
+ * Types are erased, so this seeding never affects loading at runtime.
  */
 if (!existsSync(labelsPath) && !checkOnly) {
   writeFileSync(labelsPath, renderLabels([]), 'utf8')
-  console.log(`種まき: ${labelsPath} を空で作成した（この後、実状で上書きする）`)
+  console.log(`seeded: created ${labelsPath} empty (it is overwritten with the actual labels next)`)
 }
 
 const contentFiles = listSourceFiles(contentDirOf(projectDir))
 const noteFiles = listSourceFiles(notesDirOf(projectDir))
 if (contentFiles.length === 0) {
-  console.error(`${contentDirOf(projectDir)} にソースが 1 件も無い`)
+  console.error(`${contentDirOf(projectDir)} contains no source files`)
   process.exit(1)
 }
 
@@ -78,35 +78,35 @@ for (const { file, blocks } of loadedSourceContent) {
   }
 }
 
-// 重複ラベルは参照の一意解決を壊す（どのブロックを指すか決まらない）。同じ検査は
-// document.generated.ts 経由でコンパイル時にも行われるが、生成物そのものが壊れるのを防ぐ。
+// Duplicate labels break unique reference resolution (it is undetermined which block is meant). The same check
+// also runs at compile time via document.generated.ts, but this one keeps the generated files themselves from breaking.
 const seen = new Map<string, LabelOrigin>()
 const duplicates: string[] = []
 for (const origin of origins) {
   const previous = seen.get(origin.label)
   if (previous !== undefined) {
     duplicates.push(
-      `  ${origin.label}: ${previous.file}:${previous.blockId} と ${origin.file}:${origin.blockId}`,
+      `  ${origin.label}: ${previous.file}:${previous.blockId} and ${origin.file}:${origin.blockId}`,
     )
     continue
   }
   seen.set(origin.label, origin)
 }
 if (duplicates.length > 0) {
-  console.error(`ラベルが重複している:\n${duplicates.join('\n')}`)
+  console.error(`duplicate labels:\n${duplicates.join('\n')}`)
   process.exit(1)
 }
 
 const labels = [...seen.keys()].sort()
 if (labels.length === 0) {
-  console.error('content/ からラベルを 1 件も抽出できなかった（読み込み経路が壊れている可能性が高い）')
+  console.error('no labels could be extracted from content/ (the loading path is most likely broken)')
   process.exit(1)
 }
 
 /**
- * 翻訳が設定されていれば、原文を基準に全ロケールを実値で検証する。
- * ラベル生成は原文だけを読む（翻訳側へ同じ label を再宣言させると global unique を壊す）一方、
- * ロケール別の構造・翻訳元・欠落はここで必ず拒否する。
+ * If translations are configured, validate every locale against the source text using the actual values.
+ * Label generation reads only the source text (having translations redeclare the same labels would break global uniqueness),
+ * while per-locale structural mismatches, wrong translated-from, and missing parts are always rejected here.
  */
 const localizationConfig = await loadProjectLocalizationConfig(projectDir)
 const sourceSegments = loadedSourceContent.map(({ file, blocks }) => ({
@@ -128,7 +128,7 @@ const localizations: LocalizedRevision[] = [
 ]
 const allowances: Record<string, LocalizationAllowance> = {}
 const translationRenders: TranslationRender[] = []
-/** 翻訳ロケールにしか無いブロックのラベル（生成物のユニオン型に足す）。 */
+/** Labels of blocks that exist only in translation locales (added to the generated union type). */
 const translationOnlyLabels = new Set<string>()
 const sourceBlockIds = new Set(sourceSegments.flatMap((segment) => segment.blocks.map((b) => b.id)))
 for (const translation of localizationConfig.translations) {
@@ -165,10 +165,10 @@ for (const translation of localizationConfig.translations) {
   })
 }
 
-// 翻訳限定ラベルが原文のラベルと衝突すると、どちらの版のブロックを指すか決まらない。
+// If a translation-only label collides with a source-text label, it is undetermined which version's block it points to.
 const collidingLabels = [...translationOnlyLabels].filter((label) => seen.has(label)).sort()
 if (collidingLabels.length > 0) {
-  console.error(`翻訳限定ブロックのラベルが原文のラベルと衝突している:\n  ${collidingLabels.join('\n  ')}`)
+  console.error(`labels of translation-only blocks collide with source-text labels:\n  ${collidingLabels.join('\n  ')}`)
   process.exit(1)
 }
 
@@ -179,14 +179,14 @@ const localizedSnapshot = validateLocalizedRevisionSnapshot(
     sourceLocale: localizationConfig.sourceLocale,
     localizations,
   },
-  // generator はプロジェクト固有メタデータのキーを知らない。汎用プレビューと同様、
-  // 既知の語彙は検査しつつ、定理型に載る未知の意味メタデータは落とさない。
+  // The generator does not know the keys of project-specific metadata. As in the generic preview,
+  // it checks the known vocabulary but does not drop unknown semantic metadata carried by theorem-like blocks.
   createRuntimeSchema({ unknownBlockMeta: 'passthrough' }),
   'localization',
   localizationAllowances,
 )
 if (!localizedSnapshot.success) {
-  console.error(`ローカライズ入力検証に失敗:\n${JSON.stringify(localizedSnapshot.error, null, 2)}`)
+  console.error(`localization input validation failed:\n${JSON.stringify(localizedSnapshot.error, null, 2)}`)
   process.exit(1)
 }
 for (const locale of localizedSnapshot.data.localizations) {
@@ -197,12 +197,12 @@ for (const locale of localizedSnapshot.data.localizations) {
     localizationAllowances,
   )
   if (!localized.success) {
-    console.error(`ローカライズ検証に失敗 (${locale.locale}):\n${JSON.stringify(localized.error, null, 2)}`)
+    console.error(`localization validation failed (${locale.locale}):\n${JSON.stringify(localized.error, null, 2)}`)
     process.exit(1)
   }
 }
 
-/** 生成物から domain-model を指す import 指定子（POSIX 区切りで、必ず相対にする）。 */
+/** Import specifier pointing from the generated files to domain-model (POSIX separators, always relative). */
 const domainModelSpecifier = (() => {
   const raw = relative(projectDir, join(systemDir, 'domain-model', 'index.ts')).split('\\').join('/')
   return raw.startsWith('.') ? raw : `./${raw}`
@@ -243,16 +243,16 @@ const outputs = [
   },
 ]
 
-// 生成物が型検査の対象に入っていること。document.generated.ts は誰からも import されないため、
-// include から外れると**ファイル跨ぎの検査が無音で全滅する**（先行実装で実際に起きた事故）。
+// The generated files must be included in type checking. Nothing imports document.generated.ts, so if it
+// falls out of `include`, **all cross-file checks silently stop working** (this actually happened in the predecessor implementation).
 const projectTsconfig = join(projectDir, 'tsconfig.json')
 if (existsSync(projectTsconfig)) {
   const source = readFileSync(projectTsconfig, 'utf8')
   for (const required of ['labels.generated.ts', 'document.generated.ts']) {
     if (!source.includes(`"${required}"`)) {
       console.error(
-        `${projectTsconfig} の include に ${required} が無い` +
-          '（生成物が型検査の対象から外れると、検査が無音で無効になる）',
+        `${projectTsconfig} does not include ${required} in "include"` +
+          ' (if the generated files fall out of type checking, the checks are silently disabled)',
       )
       process.exit(1)
     }
@@ -269,8 +269,8 @@ if (checkOnly) {
     }
     if (current !== output.rendered) {
       console.error(
-        `${output.path} が content/ notes/ の実状と一致していない。` +
-          `\n  修正: node codegen/structured-text-index/cli.ts --project ${projectArg}`,
+        `${output.path} does not match the actual content/ and notes/.` +
+          `\n  fix: node codegen/structured-text-index/cli.ts --project ${projectArg}`,
       )
       process.exit(1)
     }

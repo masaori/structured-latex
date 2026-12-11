@@ -10,7 +10,7 @@ import type {
 import { parseGetLocalizedManifestInput } from './live-site.ts'
 import { parseGetLocalizedManifestInput as parseFromPublicApi } from '../index.ts'
 
-test('公開サイトのローカライズ契約は locale・原文・翻訳元を明示する', () => {
+test('the live site localization contract states the locale, the source text, and the translated-from locale explicitly', () => {
   const upload = {
     documentId: 'doc',
     baseRevision: 4,

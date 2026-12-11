@@ -1,29 +1,31 @@
 /**
- * 一意性（不変条件 I1）をコンパイル時に検査するための型ユーティリティ。
+ * Type utilities for checking uniqueness (invariant I1) at compile time.
  *
- * TypeScript はタプル型の要素の重複を再帰的な条件型で判定できる。ブロック列を
- * `const` 型引数でリテラルのタプルとして受け取れば、id やラベルの重複を
- * **実行時検証を待たずに**落とせる。
+ * TypeScript can detect duplicate elements of a tuple type with recursive conditional types.
+ * If a block list is received as a literal tuple through a `const` type parameter, duplicate
+ * ids and labels can be rejected **without waiting for runtime validation**.
  *
- * ここでは `Block` / `Note` そのものではなく「id と labels を持つ」という最小の形だけを
- * 要求する。メタデータの型引数 `M` を持ち込むと `Block<string, never>` のような
- * 具体化で交差が潰れ（`X & never = never`）、制約として使えなくなるため。
+ * Here we require only the minimal shape "has an id and labels", not `Block` / `Note` itself.
+ * Bringing in the metadata type parameter `M` makes the intersection collapse under an
+ * instantiation such as `Block<string, never>` (`X & never = never`), so it could no longer be
+ * used as a constraint.
  *
- * 実装上の要点（先行実装で実測されている落とし穴。docs/type-coverage.md に根拠）:
- *   - 再帰は**末尾再帰**で書く。素朴な `[...H, ...LabelsOf<R>]` は数百要素規模で
- *     TS2589 になり、診断が「重複がある」から「型の展開が深すぎる」へ化けて検査が死ぬ。
- *   - 主張は必ず**制約**の形にする。`type X = A extends B ? true : never` は条件が偽でも
- *     「never という別名が定義されるだけ」でエラーにならない。
+ * Implementation points (pitfalls measured in the predecessor implementation; evidence in docs/type-coverage.md):
+ *   - Write the recursion as **tail recursion**. The naive `[...H, ...LabelsOf<R>]` hits
+ *     TS2589 at a few hundred elements, the diagnostic turns from "there is a duplicate" into
+ *     "type instantiation is excessively deep", and the check dies.
+ *   - Always write an assertion as a **constraint**. `type X = A extends B ? true : never` does not
+ *     error even when the condition is false; it "just defines an alias for never".
  */
 
-/** 一意性の判定に必要な最小の形（ブロック）。 */
+/** The minimal shape needed to judge uniqueness (block). */
 export type Identified = { id: string; labels: readonly string[] }
 
-/** 一意性の判定に必要な最小の形（ノート）。 */
+/** The minimal shape needed to judge uniqueness (note). */
 export type IdentifiedNote = { id: string }
 
-/** タプル中で最初に重複した要素を返す（重複が無ければ never）。
- * 一度に二要素を消費し、1,000 件の識別子でも条件型の再帰上限へ達しないようにする。
+/** Returns the first duplicated element in the tuple (never if there is no duplicate).
+ * Consumes two elements at a time, so that even 1,000 identifiers do not reach the recursion limit of conditional types.
  */
 export type FindDuplicate<T extends readonly string[], Seen = never> = T extends readonly [
   infer First extends string,
@@ -49,7 +51,7 @@ export type NoteIdsOf<T extends readonly IdentifiedNote[]> = {
   -readonly [K in keyof T]: T[K]['id']
 }
 
-/** ブロック列が宣言するラベルを平坦化する。一度に四要素を消費して再帰上限を避ける。 */
+/** Flattens the labels declared by a block list. Consumes four elements at a time to avoid the recursion limit. */
 export type LabelsOf<
   T extends readonly Identified[],
   Acc extends readonly string[] = [],
@@ -65,28 +67,28 @@ export type LabelsOf<
     ? LabelsOf<R, [...Acc, ...Last['labels']]>
     : Acc
 
-/** 重複があればエラーになる制約（`never` を要求する）。 */
+/** A constraint that errors if there is a duplicate (requires `never`). */
 export type AssertNoDuplicate<D extends never> = D
 
-/** 条件が満たされないとエラーになる制約（`true` を要求する）。 */
+/** A constraint that errors if the condition does not hold (requires `true`). */
 export type Assert<T extends true> = T
 
 /**
- * `defineBlocks` / `defineNotes` の引数へ交差させる制約。
- * 重複が無ければ `unknown`（交差しても何も足さない）、あれば重複した値を含む
- * オブジェクト型になり、診断にその値が現れる。
+ * A constraint intersected into the argument of `defineBlocks` / `defineNotes`.
+ * Without a duplicate it is `unknown` (intersecting adds nothing); with one it becomes an
+ * object type containing the duplicated value, and that value appears in the diagnostic.
  */
 export type NoDuplicateBlockId<T extends readonly Identified[]> =
   FindDuplicate<BlockIdsOf<T>> extends never
     ? unknown
-    : { __ブロックidが重複している: FindDuplicate<BlockIdsOf<T>> }
+    : { __duplicate_block_id: FindDuplicate<BlockIdsOf<T>> }
 
 export type NoDuplicateLabel<T extends readonly Identified[]> =
   FindDuplicate<LabelsOf<T>> extends never
     ? unknown
-    : { __ラベルが重複している: FindDuplicate<LabelsOf<T>> }
+    : { __duplicate_label: FindDuplicate<LabelsOf<T>> }
 
 export type NoDuplicateNoteId<T extends readonly IdentifiedNote[]> =
   FindDuplicate<NoteIdsOf<T>> extends never
     ? unknown
-    : { __ノートidが重複している: FindDuplicate<NoteIdsOf<T>> }
+    : { __duplicate_note_id: FindDuplicate<NoteIdsOf<T>> }

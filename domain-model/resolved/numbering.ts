@@ -1,49 +1,49 @@
 /**
- * 採番方針。**体裁の側の宣言**である（「何番と呼ぶか」は意味ではない。§7.2）。
- * したがってテーマが持つが、**採番の結果は解決済み文書に固定される**ので、
- * 本文の参照と番号が食い違わない（§5.5）。
+ * Numbering policy. **A declaration on the presentation side** ("what number to call it" is not semantics; §7.2).
+ * Therefore a theme holds it, but **the result of numbering is fixed in the resolved document**, so
+ * references in the body and numbers do not disagree (§5.5).
  */
 
 import type { FigureKind, HeadingLevel, TheoremLikeKind } from '../structured-text/block.ts'
 
-/** 番号を共有するグループの名前。同じ名前を宣言した kind は 1 本のカウンタを共有する。 */
+/** The name of a group that shares numbers. Kinds that declare the same name share one counter. */
 export type CounterKey = string
 
 /**
- * 見出しの番号の振り出し。同じ親の下で最初に現れる見出しの番号である。
- * 0 なら「第 0 章」から振る（数学書で準備の章を 0 にする慣習）。0 と 1 以外の振り出しは使われていないので受けない。
+ * The starting number of headings: the number of the first heading under the same parent.
+ * With 0, numbering starts from "Chapter 0" (the convention in mathematics books of numbering the preliminaries chapter 0). Starting numbers other than 0 and 1 are not used, so they are not accepted.
  */
 export type HeadingStartNumber = 0 | 1
 
 export type NumberingPolicy = {
   /**
-   * 番号を振る見出しの深さ。これより深い見出しは番号を持たない（`number` が null になる）。
-   * 0 なら見出しには番号を振らない。
+   * The depth of headings that get numbers. Deeper headings have no number (`number` becomes null).
+   * With 0, headings are not numbered.
    */
   numberedHeadingDepth: number
   /**
-   * 見出しの深さ → 番号の振り出し。**全深さ必須**（書き忘れを静かに通さないため）。
-   * 例: level 1 だけを 0 にすると、見出しは「0」「0.1」「0.2」「1」「1.1」と振られる。
+   * Heading depth -> starting number. **Required for every depth** (so that an omission does not pass silently).
+   * Example: setting only level 1 to 0 numbers the headings "0", "0.1", "0.2", "1", "1.1".
    */
   headingStartNumbers: Record<HeadingLevel, HeadingStartNumber>
   /**
-   * 定理型・図表の番号を、どの深さの見出しごとにリセットするか。
-   * 例: 2 なら「1.2.7」（level 1・2 の見出し番号 + 通し番号）。null なら文書通しの番号。
+   * At which heading depth the numbers of theorem-like blocks and figures are reset.
+   * Example: with 2, "1.2.7" (the level 1 and 2 heading numbers + a running number). With null, numbers run through the whole document.
    */
   resetAt: HeadingLevel | null
   /**
-   * kind → カウンタ名。**全 kind 必須**（`Partial` にしない）。
-   * 宣言の書き忘れを静かに通さないため（docs/architecture-overview.md の resolver 方針）。
+   * kind -> counter name. **Required for every kind** (not `Partial`).
+   * So that an omitted declaration does not pass silently (the resolver policy in docs/architecture-overview.md).
    */
   counters: Record<TheoremLikeKind | FigureKind, CounterKey>
-  /** 番号の区切り。 */
+  /** The separator within a number. */
   separator: string
 }
 
 /**
- * 既定の採番方針。先行実装（`build-latex.ts`）の実状に合わせてある:
- * 定理型（概要を含む）は 1 本のカウンタを共有し、節ごとにリセットされる。
- * 図表は別カウンタ（「定理 2.7」と「図 3」が別番号になる）。
+ * The default numbering policy. It matches the actual behavior of the predecessor implementation (`build-latex.ts`):
+ * theorem-like blocks (including overviews) share one counter, which is reset per section.
+ * Figures have a separate counter ("Theorem 2.7" and "Figure 3" are numbered separately).
  */
 export const DEFAULT_NUMBERING_POLICY: NumberingPolicy = {
   numberedHeadingDepth: 6,

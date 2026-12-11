@@ -1,60 +1,65 @@
 /**
- * 静的 HTML の既定 UI: 主張の**身分**（主定理 / サブ定理）の見せ方。
+ * Default UI for static HTML: how the **standing** of an assertion (main theorem / sub-theorem) is presented.
  *
- * 身分そのものは入力言語の意味（`domain-model/structured-text/block.ts` の `TheoremStanding`）で
- * あり、ここが決めるのは体裁だけである（docs/domain-model.md §7.1 の分離）。
+ * The standing itself is semantics of the input language (`TheoremStanding` in `domain-model/structured-text/block.ts`);
+ * this module decides only the presentation (the separation in docs/domain-model.md §7.1).
  *
- *   - 節の冒頭に、その節の主定理を列挙する（読む前に到達点が分かるようにする）
- *   - 主定理のブロックは通常表示のまま
- *   - サブ定理のブロックは題名だけを見せ、既定で閉じておく
+ *   - At the start of a section, list that section's main theorems (so the reader knows the goal before reading)
+ *   - Main theorem blocks are displayed normally
+ *   - Sub-theorem blocks show only their title and are collapsed by default
  *
- * **JavaScript に依存させない。** 折りたたみは `<details>` / `<summary>` で成立させる。
- * 生成物はオフラインで開いても、スクリプトが動かない環境でも読める（開く操作もできる）。
+ * **Do not depend on JavaScript.** Collapsing is done with `<details>` / `<summary>`.
+ * The generated files are readable offline and where scripts do not run (and can still be expanded).
  */
 
 import { STANDING_BEARING_KINDS } from '../../domain-model/structured-text/block.ts'
+import { DEFAULT_UI_TEXT, escapeUiText, type DefaultUiText } from './ui-text.ts'
 
-/** 節の冒頭に並べる主定理 1 件。`text` は既に HTML として安全な文字列であること。 */
+/** One main theorem listed at the start of a section. `text` must already be safe as HTML. */
 export type MainTheoremEntry = {
-  /** 飛び先の id（`#` を含まない）。 */
+  /** Target id (without `#`). */
   anchor: string
-  /** 表示文字列（「定理 3.4（分配多項式は転送行列の冪のトレースである）」など）。 */
+  /** Display string (e.g. "Theorem 3.4 (The partition polynomial is the trace of a power of the transfer matrix)"). */
   text: string
 }
 
 /**
- * 節の冒頭に置く主定理の一覧。**1 件も無ければ何も出さない**
- * （空の見出しだけが並ぶと、主定理を選んでいない節が「主定理が無い節」に見えてしまう）。
+ * List of main theorems placed at the start of a section. **If there are none, nothing is emitted**
+ * (an empty heading alone would make a section whose main theorems have not been chosen look like "a section with no main theorem").
  */
-export const renderMainTheoremLead = (entries: readonly MainTheoremEntry[]): string => {
+export const renderMainTheoremLead = (
+  entries: readonly MainTheoremEntry[],
+  text: DefaultUiText = DEFAULT_UI_TEXT.en,
+): string => {
   if (entries.length === 0) return ''
+  const title = escapeUiText(text.mainTheoremsInSection)
   const items = entries
     .map((entry) => `<li><a href="#${entry.anchor}">${entry.text}</a></li>`)
     .join('')
   return (
-    `<nav class="main-theorem-lead" aria-label="この節の主定理">` +
-    `<div class="main-theorem-lead__title">この節の主定理</div><ul>${items}</ul></nav>`
+    `<nav class="main-theorem-lead" aria-label="${title}">` +
+    `<div class="main-theorem-lead__title">${title}</div><ul>${items}</ul></nav>`
   )
 }
 
 /**
- * 身分に応じたブロックの器。
+ * Block container that depends on standing.
  *
- * 主定理 … 見出しと本文をそのまま並べる（従来の表示と同じ）。
- * サブ定理 … `<details>` で包み、`<summary>` に見出しだけを出して既定で閉じる。
+ * Main theorem … heading and body side by side as is (same as the regular display).
+ * Sub-theorem … wrapped in `<details>`, with only the heading in `<summary>`, collapsed by default.
  *
- * **折りたたむのは主張型（定理・主張）だけである。** 定義・注意・ノートは身分を持たないので
- * 常に開いたまま出す。定義が閉じていると、開いている主張を読む側が意味を取れなくなる。
+ * **Only assertion kinds (theorem, claim) are collapsed.** Definitions, remarks, and notes have no standing, so
+ * they are always shown expanded. If a definition were collapsed, a reader of an expanded assertion could not follow its meaning.
  */
 export const renderStandingAwareBlock = (block: {
   standing: 'mainTheorem' | 'subTheorem'
-  /** ブロックの id 属性（`#` を含まない）。 */
+  /** The block's id attribute (without `#`). */
   elementId: string
-  /** ブロックの種別。クラス名になり、折りたたむかどうかの判定にも使う。 */
+  /** The block kind. Becomes a class name and also decides whether to collapse. */
   kind: string
-  /** 見出し行の HTML（「定理 3.4（題名）」）。 */
+  /** HTML of the heading line ("Theorem 3.4 (Title)"). */
   headHtml: string
-  /** 主張と証明の HTML。 */
+  /** HTML of the statement and proof. */
   bodyHtml: string
 }): string => {
   const folds =

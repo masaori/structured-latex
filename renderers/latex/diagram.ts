@@ -1,28 +1,28 @@
 /**
- * LaTeX 出力: 図式ノードを TikZ の絵にする。
+ * LaTeX output: turns a diagram node into a TikZ picture.
  *
- * 座標は `renderers/diagram/layout.ts` が計算したものをそのまま使う（HTML の出力器と同じ座標）。
- * 抽象単位を pt へ写す倍率だけをここで決める。版面に収まるように縮めるとき、
- * 文字の大きさも同じ倍率で縮める（HTML で図と文字が一緒に縮むのと同じ見え方になる）。
+ * Coordinates are used exactly as computed by `renderers/diagram/layout.ts` (the same coordinates as the HTML renderer).
+ * Only the scale that maps the abstract unit to pt is decided here. When shrinking to fit the type area,
+ * the font size is shrunk by the same factor (so it looks the same as in HTML, where the diagram and text shrink together).
  *
- * 箱の題は、折り返す行の長さを揃える（`DIAGRAM_TIKZ_PREAMBLE` の `\sldiagramlabel`）。
- * 和文はどの字の間でも折り返せるので、幅いっぱいまで詰めると最後の行に 1〜2 字だけ残ることがある。
- * HTML 側の `text-wrap: balance` と同じ見え方にするためである。
- * 行揃えは無限に伸びる余白（`\centering`・`flush left`）にする。TikZ の `center` は
- * 有限の伸びで行を均すので、和文の字間（xeCJK の伸びる空き）まで広がって字が散らばる。
+ * Box titles are wrapped with balanced line lengths (`\sldiagramlabel` in `DIAGRAM_TIKZ_PREAMBLE`).
+ * Japanese text can break between any two characters, so filling to the full width can leave only one or two characters on the last line.
+ * This is to look the same as `text-wrap: balance` on the HTML side.
+ * Line alignment uses infinitely stretchable glue (`\centering`, `flush left`). TikZ's `center`
+ * evens out lines with finite stretch, so it also widens the inter-character spacing of Japanese text (xeCJK's stretchable space) and scatters the characters.
  *
- * 使う側のプリアンブルに `\usepackage{tikz}` と `DIAGRAM_TIKZ_PREAMBLE` が要る。TikZ のライブラリは使わない
- * （矢じりも幾何が計算した三角形を塗るだけにして、描き方の違いを持ち込まない）。
+ * The consumer's preamble needs `\usepackage{tikz}` and `DIAGRAM_TIKZ_PREAMBLE`. No TikZ libraries are used
+ * (arrowheads are just filled triangles computed by the geometry, so no differences in drawing style are introduced).
  *
- * 題の中身（地の文・数式）を LaTeX にする方法は利用側が渡す（地の文の逃がし方はプロジェクトが持つ）。
+ * How to turn title content (running text, math) into LaTeX is supplied by the consumer (the project owns how running text is escaped).
  */
 
 import type { DiagramLabelNode } from '../../domain-model/structured-text/node.ts'
 import type { DiagramLayout, Point } from '../diagram/layout.ts'
 
 /**
- * プリアンブルに置く定義。`\sldiagramlabel{行の幅の上限}{題}` は、題が 1 行に収まればそのまま、
- * 収まらなければ「必要な行数で割った長さ + 1 字分」を行の幅にして中央揃えで折り返す。
+ * Definitions to put in the preamble. `\sldiagramlabel{max line width}{title}` keeps the title as is if it fits on one line;
+ * otherwise it wraps it centered, with the line width set to "natural width divided by the needed number of lines + one character".
  */
 export const DIAGRAM_TIKZ_PREAMBLE = String.raw`\newlength{\sldiagramnatural}
 \newlength{\sldiagrammax}
@@ -31,7 +31,7 @@ export const DIAGRAM_TIKZ_PREAMBLE = String.raw`\newlength{\sldiagramnatural}
   \setlength{\sldiagrammax}{#1}%
   \settowidth{\sldiagramnatural}{#2}%
   \ifdim\sldiagramnatural>\sldiagrammax
-    % 行数 = 切り上げ(自然な幅 / 上限)。\numexpr の割り算は四捨五入なので (2a+b-2)/(2b) で切り上げる。
+    % lines = ceil(natural width / max). \numexpr division rounds to nearest, so (2a+b-2)/(2b) is used to round up.
     \setlength{\sldiagramtarget}{\dimexpr\sldiagramnatural/\numexpr(2*\sldiagramnatural+\sldiagrammax-2)/(2*\sldiagrammax)\relax+1em\relax}%
     \ifdim\sldiagramtarget>\sldiagrammax\setlength{\sldiagramtarget}{\sldiagrammax}\fi
   \else
@@ -45,11 +45,11 @@ const format = (value: number): string => String(Math.round(value * 100) / 100)
 const coordinate = (point: Point): string => `(${format(point.x)},${format(point.y)})`
 
 /**
- * 図式を `tikzpicture` 環境の文字列にする。
+ * Turns a diagram into a string containing a `tikzpicture` environment.
  *
- * @param renderLabel 題のノード列を LaTeX にする関数。
- * @param options.maxWidthPt 絵の幅の上限（pt）。
- * @param options.maxHeightPt 絵の高さの上限（pt）。抽象単位 1 を 1pt とし、幅か高さが上限を超えるときだけ縮める。
+ * @param renderLabel Function that turns a title's node sequence into LaTeX.
+ * @param options.maxWidthPt Maximum width of the picture (pt).
+ * @param options.maxHeightPt Maximum height of the picture (pt). One abstract unit is 1pt; the picture is shrunk only when its width or height exceeds the maximum.
  */
 export const renderDiagramTikz = (
   layout: DiagramLayout,

@@ -1,18 +1,19 @@
-/** 静的 HTML の既定 UI: 節の主要な定義・定理・主張を読む前に示す。 */
+/** Default UI for static HTML: shows a section's primary definitions, theorems, and claims before reading. */
 
 import type { Block } from '../../domain-model/structured-text/block.ts'
 import type { CompiledDocumentStructure } from '../../domain-model/structured-text/document-structure.ts'
+import { DEFAULT_UI_TEXT, escapeUiText, type DefaultUiText } from './ui-text.ts'
 
 export type PrimaryElementEntry = {
   anchor: string
   kind: 'definition' | 'theorem' | 'claim'
-  /** 採番と題名を含む、既に HTML として安全な表示文字列。 */
+  /** Display string including the number and title, already safe as HTML. */
   text: string
 }
 
 /**
- * 構造索引から節の主要要素だけを取り出す。所属を文書順から推測しない。
- * 表示文字列は採番済み情報を持つ利用側が与える。
+ * Extracts only a section's primary elements from the structure index. Membership is not inferred from document order.
+ * The display string is supplied by the consumer, which has the numbering information.
  */
 export const primaryElementEntriesOf = <L extends string, M>(
   structure: CompiledDocumentStructure<L, M>,
@@ -37,18 +38,21 @@ export const primaryElementEntriesOf = <L extends string, M>(
 const renderGroup = (title: string, entries: readonly PrimaryElementEntry[]): string => {
   if (entries.length === 0) return ''
   const items = entries.map((entry) => `<li><a href="#${entry.anchor}">${entry.text}</a></li>`).join('')
-  return `<section class="primary-elements__group"><div class="primary-elements__title">${title}</div><ul>${items}</ul></section>`
+  return `<section class="primary-elements__group"><div class="primary-elements__title">${escapeUiText(title)}</div><ul>${items}</ul></section>`
 }
 
-/** 主要要素が無い節では空文字を返し、空の案内を表示しない。 */
-export const renderPrimaryElementsLead = (entries: readonly PrimaryElementEntry[]): string => {
+/** Returns an empty string for a section without primary elements, so no empty guide is shown. */
+export const renderPrimaryElementsLead = (
+  entries: readonly PrimaryElementEntry[],
+  text: DefaultUiText = DEFAULT_UI_TEXT.en,
+): string => {
   const definitions = entries.filter((entry) => entry.kind === 'definition')
   const assertions = entries.filter((entry) => entry.kind === 'theorem' || entry.kind === 'claim')
   if (definitions.length === 0 && assertions.length === 0) return ''
   return (
-    `<nav class="primary-elements" aria-label="この節の主要要素">` +
-    renderGroup('この節の主な定義', definitions) +
-    renderGroup('この節の主定理・主張', assertions) +
+    `<nav class="primary-elements" aria-label="${escapeUiText(text.primaryElementsOfSection)}">` +
+    renderGroup(text.mainDefinitionsInSection, definitions) +
+    renderGroup(text.mainTheoremsAndClaimsInSection, assertions) +
     `</nav>`
   )
 }

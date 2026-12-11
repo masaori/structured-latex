@@ -1,19 +1,19 @@
 /**
- * 静的 HTML の既定 UI: 図式ノードの描画。
+ * Default UI for static HTML: drawing diagram nodes.
  *
- * 座標は `renderers/diagram/layout.ts` が計算したものをそのまま使い、ここでは決めない
- * （LaTeX の出力器と同じ座標になる）。生成時に組み上げるので、閲覧時の JavaScript に依存しない。
+ * Coordinates are used exactly as computed by `renderers/diagram/layout.ts` and are not decided here
+ * (so they match the LaTeX renderer). Everything is assembled at generation time, so nothing depends on JavaScript at view time.
  *
- * 描き方:
- *   - 枠・箱の外形・矢印は SVG で描く。`viewBox` で幅に合わせて縮むので、スマートフォン幅でも
- *     図全体が縮小されて収まる。
- *   - 箱と枠の題は、SVG の上に重ねた HTML の要素に置く（位置は図の幅に対する割合）。
- *     文字の大きさはコンテナ幅に比例させる（`cqw`）ので、図と一緒に縮む。
- *     題を SVG の `foreignObject` に入れないのは、WebKit（iOS の Safari）が `foreignObject` の中の
- *     `position: relative` の要素を正しい位置に描かない不具合を持ち、KaTeX の組版がその性質に
- *     依存しているためである。
+ * How it is drawn:
+ *   - Groups, box outlines, and edges are drawn in SVG. `viewBox` makes it shrink to fit the width, so even at smartphone width
+ *     the whole diagram is scaled down to fit.
+ *   - Box and group titles are placed in HTML elements overlaid on the SVG (positioned as fractions of the diagram size).
+ *     Font size is proportional to the container width (`cqw`), so text shrinks together with the diagram.
+ *     Titles are not put in an SVG `foreignObject` because WebKit (Safari on iOS) has a bug where it does not draw
+ *     `position: relative` elements inside a `foreignObject` at the correct position, and KaTeX typesetting
+ *     relies on that property.
  *
- * 題の中身（地の文・数式）を HTML にする方法は利用側が渡す（数式の組み方は出力器ごとに違うため）。
+ * How to turn title content (running text, math) into HTML is supplied by the consumer (math typesetting differs per renderer).
  */
 
 import type { DiagramLabelNode } from '../../domain-model/structured-text/node.ts'
@@ -31,9 +31,9 @@ const percentBox = (rect: Rect, layout: DiagramLayout): string =>
   `height:${format((rect.height / layout.height) * 100)}%`
 
 /**
- * 図式を HTML の断片にする。
+ * Turns a diagram into an HTML fragment.
  *
- * @param renderLabel 題のノード列を HTML にする関数。返り値は HTML として安全であること。
+ * @param renderLabel Function that turns a title's node sequence into HTML. The return value must be safe as HTML.
  */
 export const renderDiagramHtml = (
   layout: DiagramLayout,
@@ -90,7 +90,7 @@ export const renderDiagramHtml = (
   )
 }
 
-/** 図式の既定の見た目。配色は利用側のテーマ変数があればそれを使う。 */
+/** Default appearance of diagrams. Colors use the consumer's theme variables when present. */
 export const DIAGRAM_CSS = String.raw`
 .sl-diagram { position:relative; width:100%; margin:8px auto; container-type:inline-size; }
 .sl-diagram__lines { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }

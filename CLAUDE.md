@@ -1,23 +1,25 @@
 # CLAUDE.md
 
-構造化テキストのシステム（入力言語の正本・解決器・生成器・出力器）である。
-何を持つかは [README.md](README.md)、次にやることと未解決問題は [MEMORY.md](MEMORY.md) にある。
+This is the structured text system (the source of truth for the input language, the resolver, the generators, and the renderers).
+What it owns is in [README.md](README.md); next steps and open problems are in [MEMORY.md](MEMORY.md).
 
-## 変更したら通す
+- Write everything in this repository (docs, comments, messages, commit messages) in English.
+
+## Pass the checks after every change
 
 ```sh
-pnpm install --frozen-lockfile   # 初回のみ（Node 22.18 以降が必要）
-npm run check                    # ER 定義の鮮度 → 生成物の鮮度 → 型検査 → 依存方向 → 単体テスト → 負テスト
+pnpm install --frozen-lockfile   # first time only (requires Node 22.18 or later)
+npm run check                    # ER definitions freshness → generated files freshness → type check → dependency direction → unit tests → negative type tests
 ```
 
-- Actions（`.github/workflows/check.yml`）が、main への push と pull request で同じ `npm run check` を回す。
-  main へ入れたら、その実行が通ったことを確かめる。
-- 変更を入れるときは、同じコミットで [MEMORY.md](MEMORY.md) を更新する。
+- Actions (`.github/workflows/check.yml`) runs the same `npm run check` on pushes to main and on pull requests.
+  After merging into main, confirm that the run passed.
+- When you make a change, update [MEMORY.md](MEMORY.md) in the same commit.
 
-## 利用者との関係
+## Relationship with consumers
 
-- 利用者（`masaori/math` など）は、このリポジトリを submodule としてコミットを固定して読む
-  （README の「利用者がこのシステムを読む形」）。main へ入れても、利用者が固定先を進めるまで利用者には効かない。
-- 利用者の論文が使うもの（入力言語の型、生成器の CLI、`tsconfig.base.json`、`renderers/`）を変えたら、
-  利用者のリポジトリで固定先をそのコミットへ進め、利用者の論文の検査（各論文の `npm run check`）が通ることを確かめる。
-  固定先の進め方は利用者のリポジトリの決まりに従う（`masaori/math` では CLAUDE.md の「共通ツール」）。
+- Consumers (such as `masaori/math`) read this repository as a submodule pinned to a commit
+  (see "How consumers read this system" in the README). Merging into main has no effect on a consumer until the consumer advances its pinned commit.
+- If you change something the consumers' papers use (the input language types, the generator CLI, `tsconfig.base.json`, `renderers/`),
+  advance the pinned commit to that commit in the consumer's repository and confirm that the consumer's paper checks (each paper's `npm run check`) pass.
+  Follow the consumer repository's rules for advancing the pinned commit (in `masaori/math`, "Shared tools" in its CLAUDE.md).

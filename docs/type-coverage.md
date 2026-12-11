@@ -1,155 +1,155 @@
-# 何を型で落とし、何を実行時に残すか
+# What is rejected by types, and what is left to run time
 
-入力言語の誤りは、**できる限りコンパイル時（`tsc`）に落とす**方針である。
-このメモは「いま何が型で落ちるか」と「型で落とせないものは**なぜ**落とせないか」を、
-実際に型を書いて確かめた結果とともに記録する。**憶測ではなく、下記はすべて実測に基づく。**
+The policy is to **reject errors in the input language at compile time (`tsc`) wherever possible**.
+This memo records "what is currently rejected by types" and **why** what cannot be rejected by types cannot be,
+together with the results of actually writing the types to confirm it. **Nothing below is speculation; all of it is based on measurement.**
 
-対応する実証テスト: `tools/negative-type-test.ts`（誤った入力で `tsc` が実際に落ちること、
-および**正しい入力では落ちないこと**を対で確認する。27 ケース × 2）。
-対で回すのは、「設定不備で常に落ちているだけ」を正常と誤認しないためである。
+Corresponding proof test: `tools/negative-type-test.ts` (confirms in pairs that `tsc` actually fails on incorrect input,
+and **does not fail on correct input**; 27 cases × 2).
+It runs in pairs so as not to mistake "it is only failing all the time because of a misconfiguration" for correct behavior.
 
-不変条件の番号（I1–I5）は [domain-model.md](./domain-model.md) §5.2 に対応する。
+The invariant numbers (I1–I5) correspond to [domain-model.md](./domain-model.md) §5.2.
 
-## 1. 型で落ちるもの（コンパイル時）
+## 1. What is rejected by types (at compile time)
 
-| 検査項目 | 対応する不変条件 | 仕組み | 誤ったときの診断 |
+| Check | Corresponding invariant | Mechanism | Diagnostic on error |
 |---|---|---|---|
-| `ref()` が存在しないラベルを指す | I2 | `ref(target: L)`。`L` は content から生成したユニオン型 | 近い綴りの候補付き（TS2820） |
-| ノートの `targets` が存在しないラベルを指す | I2 | `targets: readonly [L, ...L[]]` | 同上 |
-| ノートの `targets` が空 | I2 | 1 件以上を要求するタプル型 | `Source has 0 element(s) but target requires 1` |
-| ブロックが未登録のラベルを宣言 | I1 | `labels: readonly L[]`（＝生成物の再生成漏れを検出） | TS2820 |
-| **同一ファイル内**のブロック id 重複 | I1 | `defineBlocks` の `const` 型引数 ＋ 重複検出型 | `__ブロックidが重複している: "<id>"` |
-| **同一ファイル内**のラベル重複 | I1 | 同上 | `__ラベルが重複している: "<label>"` |
-| **同一ファイル内**のノート id 重複 | I1 | `defineNotes` の同種の型 | `__ノートidが重複している: "<id>"` |
-| **ファイルを跨いだ** id / ラベル / ノート id の重複 | I1 | 生成された `document.generated.ts`（全ファイルを import して 1 本のタプルへ連結し、重複を `never` 制約で拒否） | `does not satisfy the constraint 'never'` |
-| ノート id とブロック id の衝突 | I1 | 同上（両者を連結して重複判定） | 同上 |
-| 文書が空 | I3 | 同上（`_ContentIsNotEmpty`） | 同上 |
-| 見出しが本文（`statement` / `proof`）を持つ | I4 | `HeadingBlock` の `statement?: never` | TS2322 |
-| 定理型が見出し専用の `level` を持つ | I4 | `TheoremLikeBlock` の `level?: never` | TS2322 |
-| 図表が定理型のフィールドを持つ | I4 | `FigureBlock` の `statement?: never` ほか | TS2322 |
-| 図式の箱が宣言していない枠に属する・矢印が宣言していない箱を指す | — | `diagram` 構築子の `const` 型引数（枠の id・箱の id のユニオンを推論し、参照側を `NoInfer` で束縛） | TS2322 |
-| 主張型でないブロック（定義・注意・ノート・概要・見出し・図表）が身分 `standing` を宣言する | I4 | 定理型を「身分を宣言できる主張型」と「それ以外（`standing?: never`）」の共用体に割った | TS2322 |
-| 身分 `standing` が語彙外の値 | I4 | `TheoremStanding = 'mainTheorem' \| 'subTheorem'` | TS2322 |
-| 要素グループの中心が定理・主張・定義以外 | I4 | `ElementGroup.focus: FocalBlock` | TS2322 |
-| 節内役割と要素種別が対応しない | I4 | `SectionMember` の判別共用体 | TS2322 |
-| グループ内役割と要素種別が対応しない | I4 | `GroupMember` の判別共用体 | TS2322 |
-| 見出しの `level` が 1〜6 の範囲外 | I4 | `HeadingLevel = 1｜…｜6` | TS2322 |
-| タイトルが `text` も `tex` も持たない | I4 | 「少なくとも一方が必須」の union | TS2322 |
-| 本文ブロックが `notes` を持つ | I5 | `notes?: never`（ノート混入の入口を型で塞ぐ） | TS2322 |
-| フィールド名の打ち間違い（`proof` → `proofs`） | — | 余剰プロパティ検査 | `Did you mean to write 'proof'?` |
-| プロジェクト固有メタデータの条件違反（例: 非可算を宣言したのに脱出箇所が無い） | — | 判別共用体で受けたメタデータ `M` | TS2322 |
-| 生成済みラベル一覧が content とずれている（両方向） | I1 | `document.generated.ts` の `Exclude` 主張 | `does not satisfy the constraint 'never'` |
-| ロケール別入力が存在しないラベルを宣言・参照する | I1 / I2 | 翻訳側も原文から生成した同じ `Label` 型で `createStructuredTextSchema` を具体化する | TS2820 |
+| `ref()` points to a label that does not exist | I2 | `ref(target: L)`. `L` is a union type generated from the content | With candidates of similar spelling (TS2820) |
+| A note's `targets` points to a label that does not exist | I2 | `targets: readonly [L, ...L[]]` | Same as above |
+| A note's `targets` is empty | I2 | A tuple type requiring at least one element | `Source has 0 element(s) but target requires 1` |
+| A block declares an unregistered label | I1 | `labels: readonly L[]` (= detects a missed regeneration of the generated files) | TS2820 |
+| Duplicate block ids **within the same file** | I1 | The `const` type parameter of `defineBlocks` + a duplicate-detection type | `__duplicate_block_id: "<id>"` |
+| Duplicate labels **within the same file** | I1 | Same as above | `__duplicate_label: "<label>"` |
+| Duplicate note ids **within the same file** | I1 | The same kind of type in `defineNotes` | `__duplicate_note_id: "<id>"` |
+| Duplicate ids / labels / note ids **across files** | I1 | The generated `document.generated.ts` (imports all files, concatenates them into a single tuple, and rejects duplicates with a `never` constraint) | `does not satisfy the constraint 'never'` |
+| A note id collides with a block id | I1 | Same as above (concatenates both and checks for duplicates) | Same as above |
+| The document is empty | I3 | Same as above (`_ContentIsNotEmpty`) | Same as above |
+| A heading has a body (`statement` / `proof`) | I4 | `statement?: never` in `HeadingBlock` | TS2322 |
+| A theorem-like block has the heading-only `level` | I4 | `level?: never` in `TheoremLikeBlock` | TS2322 |
+| A figure has theorem-like fields | I4 | `statement?: never` and others in `FigureBlock` | TS2322 |
+| A diagram box belongs to an undeclared group, or an edge points to an undeclared box | — | The `const` type parameter of the `diagram` constructor (infers the union of group ids and box ids, and binds the referring side with `NoInfer`) | TS2322 |
+| A block that is not a claim-like block (definition, remark, note, overview, heading, figure) declares the standing `standing` | I4 | Theorem-like blocks are split into a union of "claim-like blocks that can declare a standing" and "the rest (`standing?: never`)" | TS2322 |
+| The standing `standing` has a value outside the vocabulary | I4 | `TheoremStanding = 'mainTheorem' \| 'subTheorem'` | TS2322 |
+| The focus of an element group is something other than a theorem, claim, or definition | I4 | `ElementGroup.focus: FocalBlock` | TS2322 |
+| The role within a section does not match the element kind | I4 | The discriminated union `SectionMember` | TS2322 |
+| The role within a group does not match the element kind | I4 | The discriminated union `GroupMember` | TS2322 |
+| A heading's `level` is outside 1 to 6 | I4 | `HeadingLevel = 1 \| … \| 6` | TS2322 |
+| A title has neither `text` nor `tex` | I4 | A union requiring "at least one of them" | TS2322 |
+| A body block has `notes` | I5 | `notes?: never` (closes the entry point for mixing in notes by type) | TS2322 |
+| A misspelled field name (`proof` → `proofs`) | — | Excess property checking | `Did you mean to write 'proof'?` |
+| A violation of a condition on project-specific metadata (e.g., declared uncountable but has no escape point) | — | Metadata `M` received as a discriminated union | TS2322 |
+| The generated label list is out of sync with the content (in either direction) | I1 | The `Exclude` assertion in `document.generated.ts` | `does not satisfy the constraint 'never'` |
+| A per-locale input declares or references a label that does not exist | I1 / I2 | The translation side also instantiates `createStructuredTextSchema` with the same `Label` type generated from the source text | TS2820 |
 
-### 実装上の要点（同じ轍を踏まないために）
+### Implementation notes (so as not to repeat the same mistakes)
 
-- **`const` 型引数だけでは余剰プロパティ検査が効かなくなる。** 先行実装の実測: `defineBlocks<const T>(b: T)`
-  の形にすると `proofs:` の打ち間違いが素通りした。`b: T & readonly Block<L, M>[]` と
-  **具体型との交差**にすると、リテラル型の推論（重複検出に必要）と余剰プロパティ検査が両立する。
-- **重複検出の再帰型は末尾再帰で書く。** 素朴な `[...H['labels'], ...LabelsOf<R>]` は 173 ブロック
-  規模で TS2589（Type instantiation is excessively deep）になる。このとき `tsc` 自体は落ちるが、
-  **診断が TS2589 に化けて「重複がある」という指摘は出なくなる**——つまり検査として役に立たなくなる。
-  累積引数を持つ末尾再帰形にすると通る。**TS2589 が出たら「検査が壊れた」と読むこと。**
-- **重複検出は一回の再帰で二つの識別子を読む。** 先頭、次の要素の順に既出集合と比較し、
-  最初に重複する値を返す。負テストでは1,003件と1,004件の正常な列が通り、末尾を既出の値へ
-  変えた列が重複として落ちることを確認する。型の再帰上限そのものをなくす仕組みではない。
-- **一意性ユーティリティの制約に `Block<L, M>` を使わない。** `Block<string, never>` のような具体化で
-  交差が潰れる（`X & never = never`）ため、制約として機能しなくなる。`{ id; labels }` という
-  最小の形（`Identified`）だけを要求する。
-- **生成した集約モジュールを型検査の対象から外すと、検査は静かに消える。** 先行実装で実際に起きた事故。
-  生成器は、プロジェクトに `tsconfig.json` があれば生成物 2 種が `include` に書かれていることを検査する。
-- **制約の無い「主張」は何も検査しない。** `export type X = A extends B ? true : never` は条件が偽でも
-  `never` という別名が定義されるだけでエラーにならない。`Assert<T extends true>` のように
-  **制約**の形にして初めて落ちる。
+- **A `const` type parameter alone disables excess property checking.** Measured in the predecessor implementation: with the form
+  `defineBlocks<const T>(b: T)`, the misspelling `proofs:` slipped through. Making it `b: T & readonly Block<L, M>[]`,
+  **an intersection with a concrete type**, makes literal type inference (needed for duplicate detection) and excess property checking coexist.
+- **Write the recursive type for duplicate detection as tail recursion.** The naive `[...H['labels'], ...LabelsOf<R>]` hits
+  TS2589 (Type instantiation is excessively deep) at the scale of 173 blocks. In that case `tsc` itself fails, but
+  **the diagnostic turns into TS2589 and the report "there is a duplicate" no longer appears**; that is, it becomes useless as a check.
+  The tail-recursive form with an accumulator argument passes. **When TS2589 appears, read it as "the check is broken".**
+- **Duplicate detection reads two identifiers per recursion step.** It compares the first and then the next element against the set seen so far,
+  and returns the first duplicated value. The negative tests confirm that valid sequences of 1,003 and 1,004 elements pass, and that a sequence whose
+  last element is changed to an already-seen value fails as a duplicate. This is not a mechanism that removes the type recursion limit itself.
+- **Do not use `Block<L, M>` in the constraint of the uniqueness utilities.** An instantiation such as `Block<string, never>`
+  collapses the intersection (`X & never = never`), so it no longer works as a constraint. Require only the minimal
+  shape `{ id; labels }` (`Identified`).
+- **If the generated aggregate module is excluded from type checking, the check silently disappears.** This accident actually happened in the predecessor implementation.
+  If the project has a `tsconfig.json`, the generator checks that the two kinds of generated files are listed in `include`.
+- **An "assertion" without a constraint checks nothing.** `export type X = A extends B ? true : never` does not produce an error even if the condition is false;
+  it merely defines an alias for `never`. It only fails once it is written as a **constraint**,
+  such as `Assert<T extends true>`.
 
-## 2. 型では落とせないもの（実行時検査として残す）
+## 2. What cannot be rejected by types (left as run-time checks)
 
-### 2.1 型を経由せずに作られた値
+### 2.1 Values created without going through types
 
-外部から受け取った JSON（アップロード）、`as` で型検査を迂回した値、動的生成した値は、当然ながら
-型では守られない。`domain-model/structured-text/validate.ts`（Zod・Result）がこの経路の唯一の関門で、
-**ブロック 1 件の形**（I4・未知フィールド・ノード種別）を見る。
+JSON received from outside (uploads), values that bypass type checking with `as`, and dynamically generated values are naturally
+not protected by types. `domain-model/structured-text/validate.ts` (Zod, Result) is the only gate on this path, and it
+checks **the shape of a single block** (I4, unknown fields, node kinds).
 
-- `.strict()` により、**宣言していないキーは拒否される**。プロジェクト固有メタデータのキーは
-  ファクトリへ渡した宣言だけが許可キーに加わる。
-- ただし**語彙を所有しない読み手**（どのプロジェクトの文書でも読む汎用ビューア等）は
-  `unknownBlockMeta: 'passthrough'` を使う。キー名を知りようがない立場で未知キーを拒否しても
-  打ち間違いの検出にはならず、正しい文書を読めなくするだけだからである。この場合も
-  **値は落とさない**（strip すると画面に出す前にメタデータが黙って消える）。既定は `reject` 側で、
-  「検査が緩いほうが既定」にはしない。
-- **身分 `standing` は語彙に属するキーなので、`passthrough` でも判断できる。** 主張型でない
-  ブロックのスキーマは `standing` を「値を持ってはならないキー」として明示的に宣言してあり、
-  未知キーを通す読み手でも「定義に主定理の印が付いている」入力は拒否される。
-- **エラーは 1 件目で止めずに全件返す**（受け取り側が一度で直せるように）。
-- `.parse()` は使わない（throw するため）。`.safeParse()` の結果を Result に変換する。
+- With `.strict()`, **undeclared keys are rejected**. For project-specific metadata keys,
+  only the declarations passed to the factory are added to the allowed keys.
+- However, **readers that do not own the vocabulary** (such as a generic viewer that reads documents of any project)
+  use `unknownBlockMeta: 'passthrough'`. For a reader that has no way of knowing the key names, rejecting unknown keys
+  does not detect misspellings; it only makes correct documents unreadable. Even in this case,
+  **values are not dropped** (stripping would make metadata silently disappear before it reaches the screen). The default is `reject`;
+  "the looser check is the default" is not adopted.
+- **The standing `standing` is a key belonging to the vocabulary, so it can be judged even with `passthrough`.** The schemas of blocks
+  that are not claim-like explicitly declare `standing` as "a key that must not have a value", so
+  even a reader that lets unknown keys through rejects an input in which "a definition carries the main-theorem mark".
+- **Errors are returned in full instead of stopping at the first one** (so the receiving side can fix them all at once).
+- `.parse()` is not used (because it throws). The result of `.safeParse()` is converted to a Result.
 
-**図式ノードの中で閉じる整合性**（枠・箱の id の重複、同じ格子位置の重複、上向きの矢印、
-箱の無い枠、未宣言の枠・箱への参照）は、ノードの形の検査に続けて `diagramIssuesOf` が見る。
-id の重複を型で落とさないのは、`defineBlocks` の重複検出と同じ再帰型を図式ごとに抱え込み、
-TS2589（検査が壊れた状態）の危険を増やすためである。参照の束縛は型でも行っている（上表）。
+**Consistency that is closed within a diagram node** (duplicate group/box ids, duplicate grid positions, upward edges,
+groups without boxes, references to undeclared groups/boxes) is checked by `diagramIssuesOf` after the node shape check.
+Duplicate ids are not rejected by types because doing so would require each diagram to carry the same recursive type as the duplicate detection in `defineBlocks`,
+increasing the risk of TS2589 (the state in which the check is broken). Reference binding is also done by types (table above).
 
-### 2.2 文書全体にかかる不変条件（アップロード経路）
+### 2.2 Invariants over the whole document (upload path)
 
-型で落ちるのは「著者が TypeScript で書いた文書」だけである。アップロードで受け取った文書には
-生成物（ラベルのユニオン型・集約モジュール）が存在しないので、I1–I3 は実行時に判定するしかない。
-これを担うのが `resolve` で、**同じ判定を 2 か所に書かない**ために検証専用の関数を別に置いていない
-（未解決参照・重複・空文書はすべて `ResolveError` として返る）。
+Only "documents the author wrote in TypeScript" are rejected by types. Documents received via upload have
+no generated files (the label union type, the aggregate module), so I1–I3 can only be judged at run time.
+This is the job of `resolve`; to **avoid writing the same judgment in two places**, there is no separate validation-only function
+(unresolved references, duplicates, and empty documents are all returned as `ResolveError`).
 
-節・要素グループの再帰構造では、同じブロックの複数所属、構造 ID の重複、節の深さが6段を
-超えないことを `compileDocumentStructure` が文書全体で検査する。いずれも単一要素の型だけでは
-判定できない。型を経由しない入力の形は `validateDocumentStructure` が検査する。
-著者入力の ID・ラベルのリテラル型は、章ごとの `defineSection` と、生成物が用いる
-`BlocksOfSections` / `BlocksOfDocumentStructure` により平坦なタプルへ保存される。したがって構造を
-正本にしても、ファイルを跨ぐ重複と生成済みラベルの整合検査は従来どおり型エラーになる。
+For the recursive structure of sections and element groups, `compileDocumentStructure` checks across the whole document that the same block does not belong to multiple places,
+that structure IDs are not duplicated, and that sections do not nest deeper than 6 levels. None of these can be
+judged from the type of a single element alone. The shape of input that does not go through types is checked by `validateDocumentStructure`.
+The literal types of the IDs and labels in the author's input are preserved into a flat tuple by `defineSection` per chapter and by
+`BlocksOfSections` / `BlocksOfDocumentStructure`, which the generated files use. Therefore, even with the structure as
+the source of truth, duplicates across files and consistency checks against the generated labels still produce type errors as before.
 
-### 2.3 数式が LaTeX と KaTeX の共通部分集合であること（D-1）
+### 2.3 That math is within the common subset of LaTeX and KaTeX (D-1)
 
-**型で書けないのは制約ではなく、入力がリテラル型でないことが原因。**
-テンプレートリテラル型で「特定の部分文字列を含む文字列を拒む」制約は書ける（先行実装で実測）。
-ところが数式は `String.raw` タグ付きテンプレートで書かれ、**その戻り値型は `string`（リテラル型ではない）**
-であるため、制約が効かない。自前のタグ付きテンプレート関数でも `TemplateStringsArray` の `raw` は
-要素型が `string` に潰れるので、`const` 型引数を付けてもリテラルは得られない（実測済み）。
-→ **生成段の機械検査として実装する（M3）。**
+**What prevents this from being written in types is not the constraint but the fact that the input is not a literal type.**
+A constraint "reject strings containing a particular substring" can be written with template literal types (measured in the predecessor implementation).
+However, math is written with `String.raw` tagged templates, and **their return type is `string` (not a literal type)**,
+so the constraint has no effect. Even with a custom tagged template function, the `raw` of `TemplateStringsArray`
+collapses to element type `string`, so no literal is obtained even with a `const` type parameter (measured).
+→ **Implemented as a mechanical check in the generation stage (M3).**
 
-### 2.4 資産（`assetKey`）が実在すること
+### 2.4 That assets (`assetKey`) exist
 
-型システムはファイルシステムもオブジェクトストレージも参照できない。
-`assetKey` から実体への解決はターゲットごとに違う（LaTeX はビルドディレクトリ相対、Web は配信 URL）。
-→ 出力器へ渡す資産解決器が、解決できない `assetKey` を**エラーにする**（黙って落とさない）。M5 / M7。
+The type system can reference neither the file system nor object storage.
+Resolving an `assetKey` to its entity differs per target (LaTeX: relative to the build directory; Web: the delivery URL).
+→ The asset resolver passed to the renderer **raises an error** for an `assetKey` it cannot resolve (it does not silently drop it). M5 / M7.
 
-### 2.5 生成物とファイル一覧の一致
+### 2.5 Agreement between the generated files and the file list
 
-`document.generated.ts` は「列挙されたファイル」の中身については型で保証するが、
-**ディレクトリに増えたファイルが列挙から漏れている**ことは型では検出できない
-（型システムはディレクトリを列挙できない）。
-→ `codegen/structured-text-index/cli.ts --check` が、生成し直した結果と現物の一致を検査する
-（`npm run check` の最初のステップ）。ER 定義側も同じ形で `--check` を持つ。
+`document.generated.ts` guarantees by type the contents of "the enumerated files", but
+it cannot detect by type that **a file added to the directory is missing from the enumeration**
+(the type system cannot enumerate directories).
+→ `codegen/structured-text-index/cli.ts --check` checks that the regenerated result matches what is on disk
+(the first step of `npm run check`). The ER definition side has `--check` in the same form.
 
-### 2.6 依存方向
+### 2.6 Dependency direction
 
-import の向きは型では表現できない（どのファイルからでも import できてしまう）。
-→ `tools/check-dependency-direction.ts` が実際の import を読んで検査する。
+The direction of imports cannot be expressed in types (anything can be imported from any file).
+→ `tools/check-dependency-direction.ts` reads the actual imports and checks them.
 
-### 2.7 ロケール対応と翻訳構造
+### 2.7 Locale correspondence and translation structure
 
-ロケールタグは外部入力では単なる `string` であり、BCP 47 形式・重複・原文ロケールとの対応を
-TypeScript の型だけでは検査できない。また、翻訳の段落本文は語順や文の分割が変わり得るため、
-原文と翻訳の意味的同一性を型の等値比較に落とすこともできない。
+A locale tag is just a `string` in external input, and the BCP 47 format, duplicates, and correspondence with the source locale
+cannot be checked by TypeScript types alone. Also, since the word order and sentence splitting of a translated paragraph body can change,
+the semantic identity of the source text and the translation cannot be reduced to an equality comparison of types.
 
-→ `validateLocalizedRevision` が実行時に I6–I8 を検査する。原文ロケール不在、ロケール重複、
-不正・循環した翻訳元、要求ロケールの欠落、セグメント／ブロック／ラベル／数式／参照先／
-引用キー／画像資産の構造ドリフトは Result のエラーとして返す。`resolveLocalized` はこの検査を
-通った選択ロケールだけを既存の `resolve` へ渡すため、検査規則は出力器ごとに複製されない。
-`domain-model/` は他の層にも Node の組み込みモジュールにも依存してはならない（純粋に保つ）。
+→ `validateLocalizedRevision` checks I6–I8 at run time. A missing source locale, duplicate locales,
+an invalid or cyclic translated-from, a missing required locale, and structural drift of segments / blocks / labels / math / reference targets /
+citation keys / image assets are returned as Result errors. `resolveLocalized` passes only the selected locale that passed this check
+to the existing `resolve`, so the check rules are not duplicated per renderer.
+`domain-model/` must not depend on other layers or on Node built-in modules (it is kept pure).
 
-## 3. 検査の回し方
+## 3. How to run the checks
 
 ```sh
 cd structured-latex
-pnpm install      # 初回のみ
-npm run check     # ER 定義の鮮度 → 生成物の鮮度 → 型検査 → 依存方向 → 単体テスト → 負テスト
+pnpm install      # first time only
+npm run check     # ER definition freshness → generated files freshness → type check → dependency direction → unit tests → negative type tests
 ```
 
-ラベル・ブロックを増減したら `npm run gen:example`（プロジェクト側なら
-`node <system>/codegen/structured-text-index/cli.ts --project <dir>`）で生成物を作り直す。
-忘れると型検査が落ちるので、取りこぼしにはならない。
+When you add or remove labels or blocks, regenerate the generated files with `npm run gen:example` (on the project side,
+`node <system>/codegen/structured-text-index/cli.ts --project <dir>`).
+If you forget, type checking fails, so nothing slips through.

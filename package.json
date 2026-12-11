@@ -2,8 +2,9 @@
   "name": "@structured-latex/system",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
-  "description": "構造化テキストの入力言語・解決済み文書・配信契約の正本（ドメインモデル）と、その生成器。レンダラーはこの中のモジュールとして載る。",
+  "description": "A structured-text system: the source of truth (domain model) for the input language, the resolved document, and the delivery contract, together with its generators and renderers.",
   "exports": {
     "./domain-model": "./domain-model/index.ts"
   },

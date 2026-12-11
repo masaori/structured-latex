@@ -1,77 +1,77 @@
-# バックエンドアーキテクチャ
+# Backend architecture
 
-## 概要
+## Overview
 
-バックエンドは **Clean Architecture（依存性逆転を中核に据えた亜種）** に基づいて設計する。
+The backend is designed on **Clean Architecture (a variant centered on dependency inversion)**.
 
-このアーキテクチャの本懐は、**依存性逆転（Dependency Inversion）を用いて、複数 domain の知識の相互依存をコントロールすること**である。一般に「インフラ」と呼ばれるものは、実体としては **外部 domain**（外部の関心領域）にほかならない。したがって設計の出発点は、「我々のアプリケーション domain が、どの外部 domain に、どの程度依存してよいか」を厳密に記述することにある。
+The essence of this architecture is **using Dependency Inversion to control the mutual dependencies between the knowledge of multiple domains**. What is generally called "infrastructure" is, in substance, nothing other than an **external domain** (an external area of concern). The starting point of the design is therefore to describe precisely "which external domains our application domain may depend on, and to what extent".
 
-### 外部 domain の2分類
+### Two kinds of external domain
 
-外部 domain は、それがユーザーの関心の対象かどうかで扱いが分かれる。
+External domains are handled differently depending on whether they are a concern of the user.
 
-| 種別 | 例 | 扱い |
+| Kind | Examples | Handling |
 |---|---|---|
-| 技術の詳細 | MySQL / OS / ファイルシステム | アプリケーション domain は一切知識を持ってはならない。adapter に隔離する |
-| ユーザーの関心ごと | Stripe / Google Analytics / LLM | 依存していること自体がドメインの一部。domain-model（entities / api-contract）に明示的に記述し、「依存している」ことを可視化する |
+| Technical detail | MySQL / OS / file system | The application domain must have no knowledge of it at all. Isolated in the adapter |
+| User concern | Stripe / Google Analytics / LLM | The dependency itself is part of the domain. Describe it explicitly in domain-model (entities / api-contract) and make "we depend on it" visible |
 
-> 「DB を一切知らない」ことと「Stripe への依存を明示する」ことは矛盾しない。前者は技術詳細としての隠蔽、後者は関心事としての明示であり、いずれも「外部 domain への依存を意図どおりに制御する」という同一目的の表れである。
+> "Knowing nothing about the DB" and "making the dependency on Stripe explicit" do not contradict each other. The former is hiding a technical detail, the latter is making a concern explicit, and both express the same goal: "controlling dependencies on external domains as intended".
 
-プロダクトが複数の [Bounded Context](./architecture-overview.md) を持つ場合、各 Context は独立したディレクトリを持ち、それぞれに domain / adapter 層を持つ。他 Context もまた、その Context から見れば外部 domain であり、後述の gateway を介して依存を明示する。
+When the product has multiple [Bounded Contexts](./architecture-overview.md), each Context has its own directory, with its own domain / adapter layers. From the point of view of a Context, other Contexts are also external domains, and the dependency on them is made explicit through a gateway (described below).
 
-## レイヤー設計
+## Layer design
 
-### 各レイヤの役割
+### Role of each layer
 
-- **domain**: 外部 domain への依存は domain-model に明示済み、という前提で、**他レイヤに一切依存しない**。usecase と interface（repository / gateway）を定義する。
-- **adapter**: アプリケーション domain と外部 domain の**双方に依存してよい唯一のレイヤ**。domain の interface を実装し、外部 domain を呼ぶ。外部 domain への依存はプログラム上、基本的に**プロセス境界を跨ぐ処理**として現れる。
-- **entrypoint**: 依存の方向としては adapter と同じ（domain と adapter の双方を知る）。異なるのは**「外界から呼び出される」起点である**点のみ。DI で adapter の実装を domain の interface に注入し、usecase を呼ぶ。repository 等は usecase から呼ばれる。
+- **domain**: On the premise that dependencies on external domains are already made explicit in domain-model, it **depends on no other layer at all**. It defines usecases and interfaces (repository / gateway).
+- **adapter**: **The only layer that may depend on both** the application domain and external domains. It implements the domain's interfaces and calls external domains. In the program, a dependency on an external domain basically appears as **processing that crosses a process boundary**.
+- **entrypoint**: In terms of dependency direction it is the same as the adapter (it knows both domain and adapter). The only difference is that it is the starting point that is **"called from the outside world"**. Through DI it injects adapter implementations into domain interfaces and calls usecases. Repositories and the like are called from usecases.
 
-### 制御フロー と 依存の方向 は別物
+### Control flow and dependency direction are different things
 
-ありがちな `entrypoint → adapter → domain` という単一の矢印は、**制御フロー（実行時に誰が誰を呼ぶか）** と **依存の方向（コンパイル時に誰が誰の知識を持つか）** を混同しており、正確でない。この2つは特に domain と adapter の間で**逆転**する。両者を分けて示す。
+The common single arrow `entrypoint → adapter → domain` conflates **control flow (who calls whom at runtime)** with **dependency direction (who has knowledge of whom at compile time)**, and is not accurate. The two are **inverted** particularly between domain and adapter. We show them separately.
 
-| 参加者 | 制御フロー（実行時に呼ぶ相手） | 依存（知識）として参照してよい相手 |
+| Participant | Control flow (whom it calls at runtime) | What it may reference as a dependency (knowledge) |
 |---|---|---|
-| 外界・呼び出し側<br>（HTTP クライアント / スケジューラ / トリガー） | entrypoint を呼ぶ | 我々のコードに依存しない（契約は api-contract のみ） |
-| **entrypoint** | domain の usecase を呼ぶ | domain ＋ adapter（DI のため実装を生成）＋ 呼び出しプロトコル（HTTP framework 等） |
-| **domain** | usecase が interface を呼ぶ（実体は注入された adapter） | 何にも依存しない（domain-model のみ） |
-| **adapter** | interface の実装が外部 domain を呼ぶ（プロセス境界を跨ぐ） | domain（interface を実装）＋ 外部 domain（SDK 等） |
-| 外部 domain・被依存側<br>（MySQL / Stripe / LLM ...） | 我々から呼ばれる側 | 我々に依存しない |
+| Outside world / caller<br>(HTTP client / scheduler / trigger) | Calls the entrypoint | Does not depend on our code (the contract is only the api-contract) |
+| **entrypoint** | Calls the domain's usecase | domain + adapter (creates implementations for DI) + calling protocol (HTTP framework, etc.) |
+| **domain** | The usecase calls an interface (the actual object is the injected adapter) | Depends on nothing (only domain-model) |
+| **adapter** | The interface implementation calls the external domain (crossing a process boundary) | domain (implements the interface) + external domain (SDK, etc.) |
+| External domain / dependee<br>(MySQL / Stripe / LLM ...) | Is called by us | Does not depend on us |
 
-- **制御フロー**は `外界 → entrypoint → domain(usecase) → adapter(実装) → 外部 domain` と一方向に流れる。
-- **依存の方向**は domain と adapter の間で逆転する。制御フローでは usecase が repository を呼ぶが、知識としては **adapter が domain の interface に依存する**側になる。
-- この逆転（依存性逆転）こそが、外部 domain への依存度を **domain 側の interface 定義で制御する**仕組みそのものである。
+- **Control flow** goes in one direction: `outside world → entrypoint → domain(usecase) → adapter(implementation) → external domain`.
+- **Dependency direction** is inverted between domain and adapter. In control flow the usecase calls the repository, but in terms of knowledge **the adapter is the side that depends on the domain's interface**.
+- This inversion (dependency inversion) is precisely the mechanism that **controls the degree of dependency on external domains through interface definitions on the domain side**.
 
-> この分離により、domain は外部 domain の差し替え（DB 変更、決済プロバイダ変更、デプロイ先変更等）から独立し、テスト時は interface をモックするだけでよくなる。
+> With this separation, the domain becomes independent of swapping external domains (changing the DB, changing the payment provider, changing the deployment target, etc.), and in tests it is enough to mock the interfaces.
 
-### ディレクトリ構成（1 Context あたり）
+### Directory layout (per Context)
 
 ```
 <context>/
 ├── domain/
 │   ├── interfaces/
-│   │   ├── repositories/   # 自 domain が所有する entity の永続化（CRUD + pub/sub）
-│   │   └── gateways/       # 外部 domain（他 Context / 認証 / 決済 / LLM 等）へのインターフェース
-│   └── usecases/           # ビジネスロジック
+│   │   ├── repositories/   # Persistence of entities owned by this domain (CRUD + pub/sub)
+│   │   └── gateways/       # Interfaces to external domains (other Contexts / auth / payment / LLM, etc.)
+│   └── usecases/           # Business logic
 └── adapter/
-    ├── repositories/       # repositories インターフェースの具体実装
-    └── gateways/           # gateways インターフェースの具体実装
+    ├── repositories/       # Concrete implementations of the repositories interfaces
+    └── gateways/           # Concrete implementations of the gateways interfaces
 
-entrypoint/                 # 最外層（全 Context 共通）
-├── handlers/               # HTTP ハンドラ（DI + ルーティング）
-└── middleware/             # 認証等のミドルウェア
+entrypoint/                 # Outermost layer (shared by all Contexts)
+├── handlers/               # HTTP handlers (DI + routing)
+└── middleware/             # Middleware such as authentication
 ```
 
-## Domain 層
+## Domain layer
 
-domain 層が定義する interface は **repository** と **gateway** の2種のみ。判定はひとつだけ: **自 domain が所有する entity の出し入れか（→ repository）、それ以外の外部 domain へのアクセスか（→ gateway）**。
+The domain layer defines only two kinds of interface: **repository** and **gateway**. There is only one criterion: **is it moving entities owned by this domain in and out (→ repository), or is it access to some other external domain (→ gateway)**.
 
 ### interfaces/repositories/
 
-**自 domain が所有する entity** の CRUD と、その変更イベントの pub/sub を担う。裏側のストア（MySQL 等）は技術詳細として隠蔽され、domain は自身の entity しか見ない。
+Handles CRUD of **entities owned by this domain**, and pub/sub of their change events. The backing store (MySQL, etc.) is hidden as a technical detail, and the domain sees only its own entities.
 
-> **判定基準は「自 domain が所有する entity の CRUD（+ pub/sub）か」であって、永続化されているかではない。**「永続化」は定義が曖昧で（どの時間軸で存続すれば永続なのか一意に決まらない）、repository か否かの境目にはできない。backing store が RDB でも KVS でも **in-memory でも**、それは adapter の実装詳細にすぎず domain の分類を変えない。たとえば「ライブ状態を保持し pub/sub する in-memory の read model」も、自 domain の entity を CRUD/pub-sub する以上 repository である（pub/sub に必要なライフタイムのあいだ entity が存続するなら、その時間軸では永続化されているとも言える）。永続化の有無で repository か gateway かを分けてはならない。
+> **The criterion is "is it CRUD (+ pub/sub) of entities owned by this domain", not whether something is persisted.** "Persistence" is ambiguously defined (there is no unique answer to over which time scale something must survive to count as persisted), so it cannot be the boundary between repository and non-repository. Whether the backing store is an RDB, a KVS, or **in-memory**, that is merely an implementation detail of the adapter and does not change the domain's classification. For example, "an in-memory read model that holds live state and does pub/sub" is also a repository, because it does CRUD/pub-sub of this domain's entities (and if the entities survive for the lifetime that pub/sub requires, one can say they are persisted on that time scale). Do not separate repository from gateway by whether something is persisted.
 
 ```typescript
 export interface UserRepository {
@@ -80,36 +80,36 @@ export interface UserRepository {
   create(input: CreateUserInput): Promise<User>
   update(id: string, input: UpdateUserInput): Promise<User>
   delete(id: string): Promise<void>
-  // CRUD に加え、entity 変更イベントの publish / subscribe もここに属する
+  // In addition to CRUD, publish / subscribe of entity change events also belongs here
 }
 ```
 
 ### interfaces/gateways/
 
-**自 domain の外側にある別 domain** へのアクセス。相手のモデルを自 domain の言語へ変換する anti-corruption layer であり、プロセス境界を跨ぐ。他 Context、認証 / ID 基盤、決済、LLM、メール送信、外部ストレージ等、**entity の永続化でない外部依存はすべてここに属する**。
+Access to **another domain outside this domain**. It is an anti-corruption layer that translates the other side's model into this domain's language, and it crosses a process boundary. Other Contexts, authentication / identity platforms, payment, LLM, sending email, external storage, and so on: **every external dependency that is not entity persistence belongs here**.
 
 ```typescript
-// 認証基盤（外部 domain）へのゲートウェイ
+// Gateway to the authentication platform (an external domain)
 export interface AuthGateway {
   verifyToken(token: string): Promise<AuthUser>
   createUser(email: string, password: string): Promise<string>
 }
 ```
 
-> **「service」を設けない理由**
+> **Why there is no "service"**
 >
-> 「外部システムにアクセスするが、翻訳すべきモデルを持たないステートレスなケイパビリティ」を `service` として独立させる案を検討したが、repository でも gateway でもない非自明な具体例が存在しなかった。
+> We considered separating out "stateless capabilities that access an external system but have no model to translate" as a `service`, but there was no non-trivial concrete example that was neither a repository nor a gateway.
 >
-> - 認証 / 決済 / メール送信 / LLM / 外部ストレージ → 相手に明確なモデルがあり翻訳を要する → **gateway**
-> - ID 採番 → 永続化時に entity の identity を確定する責務 → **repository.create に内包**
-> - 現在時刻 / 乱数 → domain が依存する「別 domain」ではなく非決定性のシーム。値として渡すか trivial な seam で足り、層を立てる対象ではない
-> - ハッシュ等 → プロセス境界を跨がない純粋関数。外部 domain アクセスですらなく、domain 内の純粋関数 / 共有ユーティリティ
+> - Authentication / payment / sending email / LLM / external storage → the other side has a clear model that requires translation → **gateway**
+> - ID numbering → the responsibility of fixing an entity's identity at persistence time → **contained in repository.create**
+> - Current time / random numbers → not "another domain" the domain depends on, but a seam of nondeterminism. Passing them as values or a trivial seam is enough; they are not something to build a layer for
+> - Hashing, etc. → pure functions that do not cross a process boundary. Not even external domain access; pure functions / shared utilities inside the domain
 >
-> よって **repository に入らない外部依存はすべて gateway** とし、`service` は設けない。
+> Therefore **every external dependency that does not go into a repository is a gateway**, and there is no `service`.
 
 ### usecases/
 
-ビジネスロジック。Repository / Gateway インターフェースを引数で受け取る（DI）。throw せず Result 型で返す（[エラーハンドリング戦略](./error-handling-strategy.md)）。認可が要る操作は冒頭で生成済みの `authorize`（[認可戦略](./authorization-strategy.md)）を呼び、手書きの権限 `if` を散らさない。
+Business logic. Receives Repository / Gateway interfaces as arguments (DI). Does not throw; returns a Result type ([Error handling strategy](./error-handling-strategy.md)). Operations that require authorization call the generated `authorize` ([Authorization strategy](./authorization-strategy.md)) at the start, instead of scattering hand-written permission `if`s.
 
 ```typescript
 export const getCurrentUser = async (
@@ -126,70 +126,70 @@ export const getCurrentUser = async (
 }
 ```
 
-## Adapter 層
+## Adapter layer
 
-- **repositories/**: 具体的な DB（RDB / KVS / ドキュメント DB 等）を用いた Repository 実装。Entity ⇔ DB レコードの変換を含む。
-- **gateways/**: 外部 domain（他 Context / 認証基盤 / 決済 / LLM / 外部ストレージ等）の API をラップし、自 domain の言語へ変換する実装。
+- **repositories/**: Repository implementations using a concrete DB (RDB / KVS / document DB, etc.). Includes conversion between Entity and DB record.
+- **gateways/**: Implementations that wrap the APIs of external domains (other Contexts / authentication platform / payment / LLM / external storage, etc.) and translate them into this domain's language.
 
-## Entrypoint 層
+## Entrypoint layer
 
-最外層。HTTP ハンドラ（軽量フレームワーク、またはサーバレス関数）として実装し、以下を担う。
+The outermost layer. Implemented as HTTP handlers (a lightweight framework, or serverless functions), it is responsible for the following.
 
-- 認証ミドルウェアによるトークン検証
-- adapter 層の実装を domain 層のインターフェースに DI して usecase を呼び出す
-- usecase の Result を api-contract 準拠のレスポンスにシリアライズ
+- Token verification by authentication middleware
+- Injecting the adapter-layer implementations into the domain-layer interfaces via DI and calling the usecase
+- Serializing the usecase's Result into a response that conforms to the api-contract
 
 ```typescript
-// DI 配線の例
+// Example of DI wiring
 app.get('/users/me', async (req, reply) => {
   const token = extractToken(req)
   if (!token) {
     return reply.code(401).send({ error: { code: 'unauthorized' } })
   }
   const result = await getCurrentUser(
-    authGatewayImpl,    // adapter 層
-    userRepositoryImpl, // adapter 層
+    authGatewayImpl,    // adapter layer
+    userRepositoryImpl, // adapter layer
     token,
   )
   return serialize(reply, result)
 })
 ```
 
-> entrypoint は薄く保つ。ビジネス分岐を持たせず、「認証 → DI → usecase 呼び出し → シリアライズ」だけに限定する。HTTP フレームワーク（Fastify 等）への依存はこの層のみに閉じ込める（[言語選択](./language-selection.md)）。
+> Keep the entrypoint thin. Give it no business branching, and limit it to "authentication → DI → usecase call → serialization". Confine the dependency on the HTTP framework (Fastify, etc.) to this layer alone ([Language selection](./language-selection.md)).
 
-## API エンドポイント設計
+## API endpoint design
 
-**原則は RESTful**。entity をリソースとして扱い、その CRUD を標準エンドポイントとして提供する。RESTful の枠に収まらない操作（認証・集計など）のみ、個別エンドポイントを手書きする。
+**The principle is RESTful.** Entities are treated as resources, and their CRUD is provided as standard endpoints. Only operations that do not fit within the RESTful frame (authentication, aggregation, etc.) get individually hand-written endpoints.
 
-### 標準: entity の CRUD（自動生成）
+### Standard: entity CRUD (auto-generated)
 
-domain-model の Entity Definition（[SSOT](./architecture-overview.md#2-single-source-of-truth-ssot)）から、各 entity の CRUD エンドポイントを自動生成する。これがエンドポイントの大半を占める。
+CRUD endpoints for each entity are auto-generated from the domain-model's Entity Definition ([SSOT](./architecture-overview.md#2-single-source-of-truth-ssot)). These make up the majority of endpoints.
 
-| 操作 | メソッド | パス | 対応 UseCase |
+| Operation | Method | Path | Corresponding UseCase |
 |---|---|---|---|
-| 一覧 | `GET` | `/users` | list（ページング / フィルタ / ソートはクエリ） |
-| 取得 | `GET` | `/users/{id}` | get |
-| 作成 | `POST` | `/users` | create |
-| 更新 | `PUT` / `PATCH` | `/users/{id}` | update |
-| 削除 | `DELETE` | `/users/{id}` | delete |
+| List | `GET` | `/users` | list (paging / filter / sort via query) |
+| Get | `GET` | `/users/{id}` | get |
+| Create | `POST` | `/users` | create |
+| Update | `PUT` / `PATCH` | `/users/{id}` | update |
+| Delete | `DELETE` | `/users/{id}` | delete |
 
-- リソース名は entity 名の複数形。
-- 一覧 / 取得の**応答の形（関連 entity の巻き込み）は [集約定義](./api-contract-aggregates.md) が規定**する。repository の eager-load と FE 応答型が同一定義から生成される。
-- 自動生成の範囲・置き場・編集禁止は [コード生成](#コード生成) に従う。
+- The resource name is the plural of the entity name.
+- **The shape of list / get responses (which related entities are included) is specified by the [aggregate definition](./api-contract-aggregates.md).** The repository's eager-load and the FE response type are generated from the same definition.
+- The scope of auto-generation, where it lives, and the ban on editing follow [Code generation](#code-generation).
 
-### 手書き: RESTful に収まらない操作
+### Hand-written: operations that do not fit RESTful
 
-リソースの CRUD として表現できない操作は、個別エンドポイントとして手書きする。代表例:
+Operations that cannot be expressed as CRUD on a resource are hand-written as individual endpoints. Typical examples:
 
-- **認証 / セッション** — `POST /auth/login`、`POST /auth/token/refresh` 等。entity の CRUD ではなく、gateway を介した外部 domain（認証基盤）への操作。
-- **集計 / レポート** — 複数 entity の横断集計、ランキング、ダッシュボード用データ等。単一リソースの状態ではなく導出値を返す。
-- **その他のドメイン固有操作** — 状態遷移を伴うコマンド（例: `POST /orders/{id}/cancel`）など、CRUD の語彙で素直に表せないもの。
+- **Authentication / session** — `POST /auth/login`, `POST /auth/token/refresh`, etc. Not entity CRUD, but operations on an external domain (the authentication platform) through a gateway.
+- **Aggregation / reports** — cross-entity aggregation, rankings, dashboard data, etc. They return derived values rather than the state of a single resource.
+- **Other domain-specific operations** — things that cannot be expressed naturally in the vocabulary of CRUD, such as commands that involve a state transition (e.g. `POST /orders/{id}/cancel`).
 
-> 手書きエンドポイントも entrypoint 層の責務（認証 → DI → usecase 呼び出し → シリアライズ）と薄さの原則は変わらない。違いは「ハンドラと UseCase を自動生成でなく手で書く」点だけである。
+> Hand-written endpoints have the same entrypoint-layer responsibility (authentication → DI → usecase call → serialization) and the same principle of thinness. The only difference is that "the handler and the UseCase are written by hand rather than auto-generated".
 
-## Context 間の依存
+## Dependencies between Contexts
 
-各 Context は互いに直接依存しない。他 Context や外部サービスへアクセスする場合は、**domain/interfaces/gateways/ にインターフェースを定義し、adapter/gateways/ に実装を置く**。
+Contexts do not depend on each other directly. When accessing another Context or an external service, **define an interface in domain/interfaces/gateways/ and put the implementation in adapter/gateways/**.
 
 ```
 context-a/
@@ -199,24 +199,24 @@ context-a/
     └── context-b-gateway.ts     # ContextBGateway implements IContextBGateway
 ```
 
-内部 Context も外部サービスも同じ構造で扱う。プロセス境界の有無に関わらず、ドメイン間の概念的な境界を表現するためのレイヤーである。これにより、後で Context を別サービスへ切り出す場合も gateway 実装の差し替えだけで済む。
+Internal Contexts and external services are handled with the same structure. This is a layer for expressing the conceptual boundary between domains, regardless of whether there is a process boundary. As a result, if a Context is later split out into a separate service, only the gateway implementation needs to be swapped.
 
-## コード生成
+## Code generation
 
-domain-model の framework-agnostic な Entity Definition（[SSOT](./architecture-overview.md#2-single-source-of-truth-ssot)）から以下を自動生成し、エントロピーを最小化する（[プログラミング哲学](./programming-philosophy.md)）。
+The following are auto-generated from the domain-model's framework-agnostic Entity Definition ([SSOT](./architecture-overview.md#2-single-source-of-truth-ssot)), to minimize entropy ([Programming philosophy](./programming-philosophy.md)).
 
-- Repository インターフェース（domain/interfaces/repositories/）
-- CRUD UseCase（domain/usecases/）
-- Repository 実装（adapter/repositories/）
-- CRUD ハンドラ（entrypoint/）
-- 認可判定 `authorize`（policy から生成。[認可戦略](./authorization-strategy.md)）
-- DB スキーマ / DDL（storage・index 設定を反映。[generator の設定](./architecture-overview.md#generator-の設定-storage-と-index)）
+- Repository interfaces (domain/interfaces/repositories/)
+- CRUD UseCases (domain/usecases/)
+- Repository implementations (adapter/repositories/)
+- CRUD handlers (entrypoint/)
+- Authorization check `authorize` (generated from the policy. [Authorization strategy](./authorization-strategy.md))
+- DB schema / DDL (reflecting the storage and index settings. [Generator settings](./architecture-overview.md#generator-settings-storage-and-index))
 
-シンプルな CRUD / RESTful API はほぼ全て自動生成でカバーし、個別の実装要件が出た箇所のみ手書きする。
+Auto-generation covers nearly all simple CRUD / RESTful APIs, and only the places where individual implementation requirements arise are written by hand.
 
-generator の置き場・書き方は [アーキテクチャ概要のコード生成](./architecture-overview.md) を参照。生成物は各 package の `_gen/` に隔離し、手では編集しない。
+For where generators live and how to write them, see [code generation in the architecture overview](./architecture-overview.md). Generated files are isolated in each package's `_gen/` and are not edited by hand.
 
-## テスト戦略
+## Testing strategy
 
-- **単体テスト**: UseCase を Repository / Gateway のモックでテストする（domain 層が純粋なため容易）
-- **統合テスト**: 実インフラ（またはエミュレータ）を用いたエンドツーエンドテスト
+- **Unit tests**: Test UseCases with mocks of Repository / Gateway (easy because the domain layer is pure)
+- **Integration tests**: End-to-end tests using real infrastructure (or emulators)

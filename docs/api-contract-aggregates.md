@@ -1,15 +1,15 @@
-# API 集約（Aggregate）定義
+# API aggregate definition
 
-**API 応答の形（どの関連 entity を巻き込んで1レスポンスにするか）を宣言し、BE の eager-load と FE の応答型を同一定義から生成する**ための方針。これも「SSOT から成果物を生成してエントロピーを最小化する」思想（[プログラミング哲学](./programming-philosophy.md)）の一適用である。
+The policy for **declaring the shape of API responses (which related entities are included into one response) and generating the BE eager-load and the FE response types from the same definition**. This too is one application of the idea of "generating artifacts from the SSOT to minimize entropy" ([Programming philosophy](./programming-philosophy.md)).
 
-- 「`Order` を取ると `User` と `OrderItem` が付いてくる」といった巻き込みは **API 契約そのもの**なので、SSOT（`domain-model/api-contract/`）に本籍を置く（[認可 policy](./authorization-strategy.md) と同じ扱い）。
-- この宣言が **BE（repository の eager-load）と FE（応答型）双方の生成を規定**する。両者が同一定義から出るので、巻き込み範囲と型がズレない。N+1 も過剰フェッチも設計段階で閉じる。
+- Inclusion such as "fetching an `Order` brings along its `User` and `OrderItem`s" is **part of the API contract itself**, so its home is the SSOT (`domain-model/api-contract/`) (treated the same as the [authorization policy](./authorization-strategy.md)).
+- This declaration **governs the generation of both BE (repository eager-load) and FE (response types)**. Because both come from the same definition, the inclusion scope and the types do not drift apart. N+1 and over-fetching are both closed off at the design stage.
 
-> コード例は TypeScript を用いるが、原則（応答の形を relation graph 上で宣言し双方向に生成する）は言語・技術非依存。生成先が別言語でも同じ集約定義から各言語の応答型を吐ける。
+> The code examples use TypeScript, but the principle (declare the shape of responses on the relation graph and generate both sides) is independent of language and technology. Even if the generation target is another language, the response types for each language can be emitted from the same aggregate definition.
 
-## 1. 集約は「index」と「detail」で巻き込みを宣言する
+## 1. Aggregates declare inclusion for "index" and "detail"
 
-集約定義は entity ごとに、一覧取得（`GET /<entities>`）と詳細取得（`GET /<entities>/{id}`）で**それぞれ**巻き込む関連を宣言する。一覧では軽く、詳細では深く、が典型。
+For each entity, the aggregate definition declares the relations to include **separately** for list retrieval (`GET /<entities>`) and detail retrieval (`GET /<entities>/{id}`). Light for the list and deep for the detail is typical.
 
 ```typescript
 // domain-model/api-contract/aggregates.ts
@@ -19,19 +19,19 @@ export type Include = ChildInclude | ParentInclude
 
 export type AggregateConfig = {
   entity: string
-  index?: Include[]   // GET /<entities>（一覧）で巻き込む関連。省略時は root のみ
-  detail?: Include[]  // GET /<entities>/{id}（詳細）で巻き込む関連。省略時は root のみ
+  index?: Include[]   // Relations included in GET /<entities> (list). If omitted, root only
+  detail?: Include[]  // Relations included in GET /<entities>/{id} (detail). If omitted, root only
 }
 ```
 
-- **`child`** — `referredBy`（他 entity がこの entity を `.ref()` で参照）。one-to-many（相手の FK が `unique` なら one-to-one）。
-- **`parent`** — `referTo`（この entity が他 entity を `.ref()` で参照）。参照先を単一オブジェクトとして埋め込む。
-- **`include`** — 再帰的にネストできる（子の子、親の親…）。
-- **`via`** — 同一相手への関連が複数あるとき、FK プロパティ名で曖昧さを解消する（通常は不要）。
-- **`as`** — 応答フィールド名の上書き（省略時は entity 名から機械導出）。
-- **定義が無い entity は「集約なし」** ＝ index / detail とも root のみの単純 CRUD。
+- **`child`** — `referredBy` (another entity references this entity with `.ref()`). One-to-many (one-to-one if the other side's FK is `unique`).
+- **`parent`** — `referTo` (this entity references another entity with `.ref()`). Embeds the referenced entity as a single object.
+- **`include`** — can be nested recursively (children of children, parents of parents, ...).
+- **`via`** — when there are multiple relations to the same target, resolves the ambiguity by the FK property name (normally unnecessary).
+- **`as`** — overrides the response field name (if omitted, derived mechanically from the entity name).
+- **An entity with no definition has "no aggregate"** = simple CRUD with root only for both index and detail.
 
-## 2. 定義例
+## 2. Example definition
 
 ```typescript
 export const aggregates: AggregateConfig[] = [
@@ -40,86 +40,86 @@ export const aggregates: AggregateConfig[] = [
     index:  [{ parent: 'Category' }, { child: 'ProductImage' }],
     detail: [
       { parent: 'Category' },
-      { child: 'ProductVariant', include: [{ child: 'PriceOffering' }] }, // 子の子までネスト
+      { child: 'ProductVariant', include: [{ child: 'PriceOffering' }] }, // Nest down to children of children
       { child: 'ProductImage' },
     ],
   },
   {
     entity: 'Order',
-    index:  [{ parent: 'User' }],                                          // 一覧は買い手だけ
+    index:  [{ parent: 'User' }],                                          // The list includes only the buyer
     detail: [
       { parent: 'User' },
-      { child: 'OrderItem', include: [{ parent: 'Product' }] },           // 明細 + 各明細の商品
+      { child: 'OrderItem', include: [{ parent: 'Product' }] },           // Line items + the product of each line item
       { child: 'Payment' },
     ],
   },
 ]
 ```
 
-## 3. relation graph と突合して解決する（storage / policy と同じ検証方針）
+## 3. Resolve by matching against the relation graph (same validation policy as storage / policy)
 
-集約定義は entity 名の文字列でしかない。generator（`codegen/_shared/`）がこれを **SSOT の relation graph と突き合わせ**、次を確定させた「解決済み集約」に変換する。api-contract / repository 両ジェネレータはこの解決済みの形だけを見る。
+An aggregate definition is nothing more than strings of entity names. The generator (`codegen/_shared/`) **matches it against the SSOT's relation graph** and converts it into a "resolved aggregate" in which the following are fixed. The api-contract and repository generators both look only at this resolved form.
 
-| 解決される項目 | 内容 |
+| Resolved item | Content |
 |---|---|
-| `cardinality` | `child` は相手 FK が `unique` なら `one`、そうでなければ `many`。`parent` は常に `one` |
-| `propertyName` | 巻き込みに使う FK プロパティ名（`child` は相手側の FK、`parent` はこの entity 側の FK） |
-| `nullable` | `parent` は FK が nullable かで決まる。one-to-one の `child` は存在しないことがあるので nullable |
-| `fieldName` | 応答フィールド名（`as` 指定、無ければ entity 名から導出。`many` は複数形） |
+| `cardinality` | For `child`, `one` if the other side's FK is `unique`, otherwise `many`. `parent` is always `one` |
+| `propertyName` | The FK property name used for inclusion (for `child`, the FK on the other side; for `parent`, the FK on this entity's side) |
+| `nullable` | For `parent`, determined by whether the FK is nullable. A one-to-one `child` may not exist, so it is nullable |
+| `fieldName` | The response field name (as specified by `as`; otherwise derived from the entity name. Plural for `many`) |
 
-検証方針は [storage / index](./architecture-overview.md#generator-の設定-storage-と-index) や [policy](./authorization-strategy.md) と共通で、**曖昧・不整合を既定で埋めずエラーにする**:
+The validation policy is shared with [storage / index](./architecture-overview.md#generator-settings-storage-and-index) and [policy](./authorization-strategy.md): **ambiguity and inconsistency are not filled in with defaults; they are errors**:
 
-- 宣言した `child` / `parent` が relation graph に**存在しない**（`.ref()` が無い）→ エラー。
-- 同一相手への関連が**複数あって一意に決まらない** → エラー（`via` で FK プロパティ名を明示させる）。
-- config が**未知の entity** を指している → エラー。
+- A declared `child` / `parent` **does not exist** in the relation graph (there is no `.ref()`) → error.
+- There are **multiple relations to the same target and none is uniquely determined** → error (require the FK property name to be stated explicitly with `via`).
+- The config points to an **unknown entity** → error.
 
 ```typescript
-// resolve のエッセンス（child の場合）
+// Essence of resolve (the child case)
 const candidates = rel.referredBys.filter(
   (rb) => rb.entityName === target && (via === undefined || rb.propertyName === via),
 )
-if (candidates.length === 0) throw new Error(`"${cur}" に child "${target}" が無い（.ref() が必要）`)
-if (candidates.length > 1)  throw new Error(`"${cur}" の child "${target}" が複数。via で FK を明示せよ`)
+if (candidates.length === 0) throw new Error(`"${cur}" has no child "${target}" (.ref() is required)`)
+if (candidates.length > 1)  throw new Error(`"${cur}" has multiple child "${target}". Specify the FK with via`)
 const edge = candidates[0]
-const cardinality = edge.isUnique ? 'one' : 'many'   // unique な子は one-to-one
+const cardinality = edge.isUnique ? 'one' : 'many'   // A unique child is one-to-one
 ```
 
-## 4. 生成物: 同一定義から BE eager-load と FE 応答型
+## 4. Generated artifacts: BE eager-load and FE response types from the same definition
 
-`Order` の detail 定義（§2）から、両サイドが生成される。
+From the detail definition of `Order` (§2), both sides are generated.
 
-**FE 応答型**（root ＋ 解決済み include をネスト）:
+**FE response type** (root + resolved includes, nested):
 
 ```typescript
-// generated: GET /orders/{id} の応答型（detail）
+// generated: response type of GET /orders/{id} (detail)
 export type OrderDetail = Order & {
   user: User                                  // parent (one)
-  orderItems: (OrderItem & { product: Product })[]  // child (many) + ネストした parent
+  orderItems: (OrderItem & { product: Product })[]  // child (many) + nested parent
   payments: Payment[]                         // child (many)
 }
 ```
 
-**BE repository** は、この集約が要求する関連だけを **eager-load**（JOIN / バッチ取得）する実装が生成される。宣言した範囲ちょうどを取るので、N+1（都度取得）にも過剰フェッチ（要らない関連まで取る）にもならない。
+**BE repository**: an implementation is generated that **eager-loads** (JOIN / batch fetch) only the relations this aggregate requires. Because it fetches exactly the declared scope, it causes neither N+1 (fetching each time) nor over-fetching (fetching relations that are not needed).
 
-- **最終的な応答形の権威は BE。** FE 型は同じ定義から生成された投影であり、両者が食い違わないことが保証される。
-- 巻き込み範囲を変えたいときは**この宣言を変えて再生成する**。repository も応答型も一括で追従する。手書きの eager-load や DTO を書かない。
+- **The BE is the authority on the final response shape.** The FE type is a projection generated from the same definition, and the two are guaranteed not to disagree.
+- When you want to change the inclusion scope, **change this declaration and regenerate**. Both the repository and the response types follow at once. Do not write hand-written eager-loads or DTOs.
 
-## 5. api-contract の宣言群の位置づけ
+## 5. Where the api-contract declarations stand
 
-`domain-model/api-contract/` に本籍を置く宣言は、いずれも「**API 契約**を SSOT として宣言し、relation graph と突合して BE / FE を生成する」点で同型。storage / index が backend の関心事として `codegen/config/` に置かれる（[置き場の区別](./authorization-strategy.md#7-宣言の置き場policy-と-storage-と-index)）のと対照的である。
+The declarations whose home is `domain-model/api-contract/` all have the same shape: "declare the **API contract** as the SSOT, match it against the relation graph, and generate BE / FE". This contrasts with storage / index, which are placed in `codegen/config/` as backend concerns ([distinction of placement](./authorization-strategy.md#7-where-declarations-live-policy-storage-and-index)).
 
-| 宣言 | 何を規定するか | 生成物 |
+| Declaration | What it specifies | Generated artifacts |
 |---|---|---|
-| entities | entity と relation（`.ref()`） | 型 / repository / DDL / API クライアント … |
-| policy（[認可](./authorization-strategy.md)） | 誰が resource に何をしてよいか | BE `authorize` / FE `can` |
-| aggregate（本ドキュメント） | 応答にどの関連を巻き込むか | BE eager-load / FE 応答型 |
+| entities | Entities and relations (`.ref()`) | Types / repository / DDL / API client ... |
+| policy ([authorization](./authorization-strategy.md)) | Who may do what to a resource | BE `authorize` / FE `can` |
+| aggregate (this document) | Which relations to include in responses | BE eager-load / FE response types |
 
-いずれの resolver も **SSOT の relation graph を唯一の真実**とし、宣言との不整合（存在しない関連・曖昧な経路・未知 entity）をエラーにする。
+Every resolver treats **the SSOT's relation graph as the single truth**, and makes inconsistencies with the declaration (nonexistent relations, ambiguous paths, unknown entities) errors.
 
-## 6. 設計エッセンスまとめ
+## 6. Summary of the design essence
 
-1. 集約 ＝ **API 応答の形**。`index`（一覧）と `detail`（詳細）で巻き込む関連を宣言する。
-2. 本籍は **api-contract（SSOT）**。framework 非依存（entity 名の文字列と型だけ）。
-3. **`child`（referredBy）/ `parent`（referTo）** で relation を辿り、`include` で再帰ネスト。曖昧さは `via`、名前は `as`。
-4. generator が **relation graph と突合**して基数・FK・nullable・フィールド名を解決。**存在しない/曖昧/未知はエラー**（storage・policy と同じ方針）。
-5. **同一定義から BE eager-load と FE 応答型を生成**。N+1 と過剰フェッチと型ズレを設計段階で閉じる。
+1. Aggregate = **the shape of an API response**. Declare the relations to include for `index` (list) and `detail` (detail).
+2. Its home is the **api-contract (SSOT)**. Framework-independent (only entity-name strings and types).
+3. Follow relations with **`child` (referredBy) / `parent` (referTo)**, and nest recursively with `include`. Ambiguity with `via`, names with `as`.
+4. The generator **matches against the relation graph** to resolve cardinality, FK, nullability, and field names. **Nonexistent / ambiguous / unknown are errors** (the same policy as storage and policy).
+5. **Generate the BE eager-load and the FE response types from the same definition.** N+1, over-fetching, and type drift are closed off at the design stage.

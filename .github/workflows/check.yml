@@ -1,8 +1,8 @@
 name: structured-latex check
 
-# システム自身の検査（ER 定義の鮮度 → 生成物の鮮度 → 型検査 → 依存方向 → 単体テスト → 負テスト）。
-# 利用者はこのリポジトリのコミットを固定して読むので、main に入る変更をここで通しておかないと、
-# 利用者が固定先を進めるまで壊れたことに気づけない。
+# Checks of the system itself (ER definitions up to date, generated files up to date, type check, dependency direction, unit tests, negative type tests).
+# Consumers read this repository pinned to a commit, so unless changes entering main pass here,
+# a breakage goes unnoticed until a consumer advances its pin.
 on:
   push:
     branches: [main]
@@ -18,7 +18,7 @@ jobs:
           version: 10
       - uses: actions/setup-node@v4
         with:
-          # .ts を型ストリップで直接実行するため 22.18 以上が要る。
+          # 22.18 or later is required to run .ts directly via type stripping.
           node-version: '22'
       - run: pnpm install --frozen-lockfile
       - run: npm run check

@@ -1,14 +1,14 @@
 /**
- * L1（入力言語）の**実行時検証**。型を経由せずに作られた値（外部から受け取った JSON、
- * `as` で型検査を迂回した値、動的生成した値）への唯一の関門。
+ * **Runtime validation** of L1 (the input language). The single gate for values created without going through
+ * the types (JSON received from outside, values that bypassed the type check with `as`, dynamically generated values).
  *
- * 役割分担（docs/type-coverage.md に根拠つきで記録）:
- *   - ここが見るのは**ブロック 1 件の形**（I4・未知フィールド・ノード種別）。
- *   - **文書全体にかかる不変条件（I1 一意性・I2 参照解決・I3 非空）は `resolved/resolve.ts`** が見る。
- *     1 ブロックだけでは判定できないため。
+ * Division of responsibilities (recorded with evidence in docs/type-coverage.md):
+ *   - What this checks is **the shape of one block** (I4, unknown fields, node kinds).
+ *   - **Invariants over the whole document (I1 uniqueness, I2 reference resolution, I3 non-emptiness) are checked by `resolved/resolve.ts`**,
+ *     because they cannot be judged from a single block.
  *
- * throw しない。`.parse()` ではなく `.safeParse()` を使い Result で返す
- * （docs/error-handling-strategy.md §1, §5）。
+ * Does not throw. Uses `.safeParse()` instead of `.parse()` and returns a Result
+ * (docs/error-handling-strategy.md §1, §5).
  */
 
 import { z } from 'zod'
@@ -27,7 +27,7 @@ const issuesOf = (error: z.ZodError, prefix: string): ValidationIssue[] =>
     message: issue.message,
   }))
 
-/** 図式の題に書けるノード（地の文と行中数式だけ）。 */
+/** The nodes that can be written in a diagram title (only running text and inline math). */
 const diagramLabelSchema = z
   .array(
     z.discriminatedUnion('type', [
@@ -37,7 +37,7 @@ const diagramLabelSchema = z
   )
   .min(1)
 
-/** ノード。語彙が閉じていることを実行時にも表明する。 */
+/** Nodes. States at runtime too that the vocabulary is closed. */
 const nodeSchema: z.ZodType<unknown> = z.lazy(() =>
   z.discriminatedUnion('type', [
     z.object({ type: z.literal('text'), value: z.string() }).strict(),
@@ -50,8 +50,8 @@ const nodeSchema: z.ZodType<unknown> = z.lazy(() =>
     z
       .object({ type: z.literal('ref'), target: z.string().min(1), label: z.string().optional() })
       .strict(),
-    // 引用キーの**実在**は `.bib` を読める出力器の仕事。ここで見るのは形だけで、
-    // 「引用先の無い引用」（空配列）だけは意味を持たないので拒否する。
+    // Whether citation keys **exist** is the job of the renderer, which can read the `.bib`. Here only the shape is checked,
+    // and only "a citation without a cited work" (an empty array) is rejected, since it is meaningless.
     z
       .object({
         type: z.literal('cite'),
@@ -80,7 +80,7 @@ const nodeSchema: z.ZodType<unknown> = z.lazy(() =>
       })
       .strict(),
   ]).superRefine((node, context) => {
-    // 図式の中で閉じる参照と一意性（形が正しいことは上で確かめ済み）。
+    // References and uniqueness closed within the diagram (the shape has already been verified above).
     if (node.type !== 'diagram') return
     for (const issue of diagramIssuesOf(node)) {
       context.addIssue({ code: z.ZodIssueCode.custom, path: [...issue.path], message: issue.message })
@@ -88,7 +88,7 @@ const nodeSchema: z.ZodType<unknown> = z.lazy(() =>
   }),
 )
 
-/** `text` か `tex` の少なくとも一方が必須（I4）。型側の union と同じ形にしてある。 */
+/** At least one of `text` and `tex` is required (I4). Same shape as the union on the type side. */
 const titleContentSchema = z.union([
   z.object({ text: z.string(), tex: z.string().optional() }).strict(),
   z.object({ text: z.string().optional(), tex: z.string() }).strict(),
@@ -106,7 +106,7 @@ const headingSchema = z
   .object({
     ...blockBaseShape,
     kind: z.literal('heading'),
-    // 型側は 1..6 のリテラル union。実行時は範囲で見る（同じ集合を 2 通りに書かない）。
+    // The type side is a literal union of 1..6. At runtime it is checked as a range (the same set is not written in two ways).
     level: z
       .number()
       .int()
@@ -126,13 +126,13 @@ const figureSchema = z
   .strict()
 
 export type RuntimeSchema<L extends string, M> = {
-  /** ブロック 1 件を検証する。`where` は診断に出す位置（ファイル名など）。 */
+  /** Validates one block. `where` is the location shown in diagnostics (a file name, etc.). */
   validateBlock: (value: unknown, where: string) => Result<Block<L, M>, ValidationIssue[]>
-  /** ブロック列を検証する。エラーは全件集めて返す（1 件目で止めない）。 */
+  /** Validates a block list. Collects and returns all errors (does not stop at the first one). */
   validateBlocks: (values: unknown, where: string) => Result<readonly Block<L, M>[], ValidationIssue[]>
   validateNote: (value: unknown, where: string) => Result<Note<L>, ValidationIssue[]>
   validateNotes: (values: unknown, where: string) => Result<readonly Note<L>[], ValidationIssue[]>
-  /** 節・要素グループの再帰構造を検証する。 */
+  /** Validates the recursive structure of sections and element groups. */
   validateDocumentStructure: (
     value: unknown,
     where: string,
@@ -140,11 +140,11 @@ export type RuntimeSchema<L extends string, M> = {
 }
 
 /**
- * プロジェクト固有メタデータ `MetaShape` を織り込んだ実行時スキーマを作る。
+ * Creates a runtime schema that incorporates the project-specific metadata `MetaShape`.
  *
- * ここで宣言されたキーだけが「未知フィールド」検査の許可キーに加わる。
- * 宣言しないキーを書くと `.strict()` が拒否する。打ち間違いで中身が黙って捨てられる事故
- * （先行実装で証明 2 件を失った事故と同じクラス）をここで塞ぐ。
+ * Only the keys declared here are added to the allowed keys of the "unknown field" check.
+ * Writing an undeclared key is rejected by `.strict()`. This blocks the accident where content is silently
+ * discarded because of a typo (the same class of accident in which the predecessor implementation lost two proofs).
  */
 export const createRuntimeSchema = <
   L extends string = string,
@@ -153,16 +153,16 @@ export const createRuntimeSchema = <
 >(config?: {
   blockMeta?: MetaShape
   /**
-   * 宣言されていないメタデータのキーをどう扱うか。既定は `reject`。
+   * How to treat undeclared metadata keys. The default is `reject`.
    *
-   * `reject` … 未知のキーを拒否する。**語彙を所有する側（著者のプロジェクト）はこちら。**
-   *            `proof` を `proofs` と打ち間違えて中身が黙って捨てられる事故を塞ぐのが目的。
-   * `passthrough` … 未知のキーをそのまま通す。**語彙を所有しない側（汎用ビューア等、
-   *            どのプロジェクトの文書でも読む立場）はこちら。** キー名を知りようがないので
-   *            拒否しても打ち間違いの検出にはならず、正しい文書を読めなくするだけになる。
-   *            値は検査しない（意味を解釈するのは語彙を所有する側の検証ツール）。
+   * `reject` ... rejects unknown keys. **This is for the side that owns the vocabulary (the author's project).**
+   *            The purpose is to block the accident where `proof` is mistyped as `proofs` and the content is silently discarded.
+   * `passthrough` ... passes unknown keys through as is. **This is for the side that does not own the vocabulary (a generic
+   *            viewer, etc., which reads documents from any project).** It has no way of knowing the key names, so
+   *            rejecting would not detect typos; it would only make correct documents unreadable.
+   *            Values are not checked (interpreting their meaning is the job of the vocabulary owner's validation tools).
    *
-   * 既定を `reject` にしてあるのは、「検査が緩いほうが既定」にならないようにするため。
+   * The default is `reject` so that "the looser check" does not become the default.
    */
   unknownBlockMeta?: 'reject' | 'passthrough'
 }): RuntimeSchema<L, M> => {
@@ -176,9 +176,9 @@ export const createRuntimeSchema = <
     proof: z.array(nodeSchema).optional(),
   }
 
-  // 身分（主定理 / サブ定理）を宣言できるのは主張型だけである。定義・注意・ノート側の
-  // スキーマでは `standing` を「値を持ってはならないキー」として明示的に宣言しておく。
-  // `.strict()` に任せると `passthrough`（語彙を所有しない読み手）で素通りしてしまう。
+  // Only claim-like kinds can declare a standing (main theorem / sub-theorem). In the schema for definitions,
+  // remarks, and notes, `standing` is explicitly declared as "a key that must not have a value".
+  // Leaving it to `.strict()` would let it slip through under `passthrough` (a reader that does not own the vocabulary).
   const standingBearingObject = z.object({
     ...theoremLikeBaseShape,
     kind: z.enum(STANDING_BEARING_KINDS),
@@ -194,12 +194,12 @@ export const createRuntimeSchema = <
     ),
     standing: z
       .undefined({
-        error: `standing（主定理 / サブ定理の身分）を宣言できるのは ${STANDING_BEARING_KINDS.join(' / ')} だけである`,
+        error: `only ${STANDING_BEARING_KINDS.join(' / ')} can declare standing (the main theorem / sub-theorem standing)`,
       })
       .optional(),
   })
-  // 見出しと図表はメタデータを持てない設計なので、常に strict のままにする。
-  // 未知キーを通すのは「メタデータが載りうる定理型ブロック」だけである。
+  // Headings and figures are designed not to have metadata, so they always stay strict.
+  // Unknown keys are passed through only for "theorem-like blocks that can carry metadata".
   const relaxed = config?.unknownBlockMeta === 'passthrough'
   const standingBearingSchema = relaxed
     ? standingBearingObject.passthrough()
@@ -218,13 +218,13 @@ export const createRuntimeSchema = <
 
   const validateBlock = (value: unknown, where: string): Result<Block<L, M>, ValidationIssue[]> => {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-      return err([{ path: where, message: 'ブロックはオブジェクトでなければならない' }])
+      return err([{ path: where, message: 'a block must be an object' }])
     }
     const kind = (value as { kind?: unknown }).kind
     const id = (value as { id?: unknown }).id
     const at = typeof id === 'string' ? `${where}:${id}` : where
-    // kind で先に振り分ける。union のまま parse すると「どちらの候補にも合わない」という
-    // 診断になり、どのフィールドが悪いのか読めなくなるため。
+    // Dispatch on kind first. Parsing as a union yields a diagnostic "matches none of the candidates",
+    // which makes it impossible to tell which field is wrong.
     const parsed =
       kind === 'heading'
         ? headingSchema.safeParse(value)
@@ -242,9 +242,9 @@ export const createRuntimeSchema = <
     const at = typeof id === 'string' ? `${where}:${id}` : where
     const parsed = noteSchema.safeParse(value)
     if (!parsed.success) return err(issuesOf(parsed.error, at))
-    // 実行時にはラベルのユニオン型 `L` が存在しない（型は消える）。ここは
-    // 「1 件以上の文字列」までを実行時に確かめ、`L` への絞り込みは境界のこの 1 か所だけで行う。
-    // ラベルが実在するかどうかは文書全体を見る `resolve` が判定する（I2）。
+    // At runtime the label union type `L` does not exist (types are erased). Here we verify at runtime only
+    // "one or more strings", and the narrowing to `L` happens only in this one place at the boundary.
+    // Whether the labels exist is judged by `resolve`, which looks at the whole document (I2).
     return ok(parsed.data as unknown as Note<L>)
   }
 
@@ -254,7 +254,7 @@ export const createRuntimeSchema = <
     validateOne: (value: unknown, where: string) => Result<T, ValidationIssue[]>,
   ): Result<readonly T[], ValidationIssue[]> => {
     if (!Array.isArray(values)) {
-      return err([{ path: where, message: '配列でなければならない' }])
+      return err([{ path: where, message: 'must be an array' }])
     }
     const data: T[] = []
     const issues: ValidationIssue[] = []
@@ -273,14 +273,14 @@ export const createRuntimeSchema = <
     const issues: ValidationIssue[] = []
     const recordOf = (candidate: unknown, path: string): Record<string, unknown> | null => {
       if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
-        issues.push({ path, message: 'オブジェクトでなければならない' })
+        issues.push({ path, message: 'must be an object' })
         return null
       }
       return candidate as Record<string, unknown>
     }
     const exactKeys = (record: Record<string, unknown>, allowed: readonly string[], path: string): void => {
       for (const key of Object.keys(record)) {
-        if (!allowed.includes(key)) issues.push({ path: `${path}.${key}`, message: '未知のフィールド' })
+        if (!allowed.includes(key)) issues.push({ path: `${path}.${key}`, message: 'unknown field' })
       }
     }
     const validateTitle = (title: unknown, path: string): void => {
@@ -301,7 +301,7 @@ export const createRuntimeSchema = <
         return
       }
       if (!permittedKinds.includes(result.data.kind)) {
-        issues.push({ path: `${path}.kind`, message: `${permittedKinds.join(' / ')} のいずれかでなければならない` })
+        issues.push({ path: `${path}.kind`, message: `must be one of ${permittedKinds.join(' / ')}` })
       }
     }
     const validateGroupMember = (candidate: unknown, path: string): void => {
@@ -313,12 +313,12 @@ export const createRuntimeSchema = <
       else if (member.role === 'supportingClaim') validateBlockAt(member.element, `${path}.element`, ['theorem', 'claim'])
       else if (member.role === 'explanation') validateBlockAt(member.element, `${path}.element`, ['remark', 'note', 'overview'])
       else if (member.role === 'figure') validateBlockAt(member.element, `${path}.element`, ['figure'])
-      else issues.push({ path: `${path}.role`, message: '未知のグループ内役割' })
+      else issues.push({ path: `${path}.role`, message: 'unknown role within a group' })
     }
     const validateMembers = (candidate: unknown, path: string): void => {
       if (candidate === undefined) return
       if (!Array.isArray(candidate)) {
-        issues.push({ path, message: '配列でなければならない' })
+        issues.push({ path, message: 'must be an array' })
         return
       }
       candidate.forEach((member, index) => validateGroupMember(member, `${path}[${index}]`))
@@ -327,8 +327,8 @@ export const createRuntimeSchema = <
       const group = recordOf(candidate, path)
       if (group === null) return
       exactKeys(group, ['kind', 'id', 'title', 'beforeFocus', 'focus', 'afterFocus'], path)
-      if (group.kind !== 'elementGroup') issues.push({ path: `${path}.kind`, message: 'elementGroup でなければならない' })
-      if (typeof group.id !== 'string' || group.id.length === 0) issues.push({ path: `${path}.id`, message: '空でない文字列でなければならない' })
+      if (group.kind !== 'elementGroup') issues.push({ path: `${path}.kind`, message: 'must be elementGroup' })
+      if (typeof group.id !== 'string' || group.id.length === 0) issues.push({ path: `${path}.id`, message: 'must be a non-empty string' })
       if (group.title !== undefined) validateTitle(group.title, `${path}.title`)
       validateMembers(group.beforeFocus, `${path}.beforeFocus`)
       validateBlockAt(group.focus, `${path}.focus`, ['theorem', 'claim', 'definition'])
@@ -341,27 +341,27 @@ export const createRuntimeSchema = <
       if (member.role === 'subsection') validateSection(member.element, `${path}.element`)
       else if (member.role === 'primary' || member.role === 'supporting') validateGroup(member.element, `${path}.element`)
       else if (member.role === 'exposition') validateBlockAt(member.element, `${path}.element`, ['remark', 'note', 'overview', 'figure'])
-      else issues.push({ path: `${path}.role`, message: '未知の節内役割' })
+      else issues.push({ path: `${path}.role`, message: 'unknown role within a section' })
     }
     const validateSection = (candidate: unknown, path: string): void => {
       const section = recordOf(candidate, path)
       if (section === null) return
       exactKeys(section, ['kind', 'id', 'labels', 'title', 'children'], path)
-      if (section.kind !== 'section') issues.push({ path: `${path}.kind`, message: 'section でなければならない' })
+      if (section.kind !== 'section') issues.push({ path: `${path}.kind`, message: 'must be section' })
       const headingResult = validateBlock(
         { id: section.id, kind: 'heading', level: 1, labels: section.labels, title: section.title },
         path,
       )
       if (!headingResult.success) issues.push(...headingResult.error)
-      if (!Array.isArray(section.children)) issues.push({ path: `${path}.children`, message: '配列でなければならない' })
+      if (!Array.isArray(section.children)) issues.push({ path: `${path}.children`, message: 'must be an array' })
       else section.children.forEach((member, index) => validateSectionMember(member, `${path}.children[${index}]`))
     }
 
     const document = recordOf(value, where)
     if (document !== null) {
       exactKeys(document, ['kind', 'sections'], where)
-      if (document.kind !== 'documentStructure') issues.push({ path: `${where}.kind`, message: 'documentStructure でなければならない' })
-      if (!Array.isArray(document.sections)) issues.push({ path: `${where}.sections`, message: '配列でなければならない' })
+      if (document.kind !== 'documentStructure') issues.push({ path: `${where}.kind`, message: 'must be documentStructure' })
+      if (!Array.isArray(document.sections)) issues.push({ path: `${where}.sections`, message: 'must be an array' })
       else document.sections.forEach((section, index) => validateSection(section, `${where}.sections[${index}]`))
     }
     return issues.length > 0 ? err(issues) : ok(value as DocumentStructure<L, M>)

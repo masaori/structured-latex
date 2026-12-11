@@ -1,22 +1,22 @@
 /**
- * 版のスナップショットを解決済み文書へ写す**純関数**。
+ * A **pure function** that maps a revision snapshot to a resolved document.
  *
- * ここが「F9 の反復（ラベル解決が出力形式ごとに書かれる）」を止める 1 か所である。
- * 文書全体にかかる不変条件（I1 一意性・I2 参照解決・I3 非空）を判定できるのもここだけで、
- * ブロック 1 件やセグメント 1 つでは判定できない（＝集約の境界が文書 1 つである根拠）。
+ * This is the one place that stops "the repetition of F9 (label resolution written per output format)".
+ * It is also the only place that can judge the invariants over the whole document (I1 uniqueness, I2 reference resolution, I3 non-emptiness);
+ * they cannot be judged from one block or one segment (= the reason the aggregate boundary is one document).
  *
- * **解決の実装はこのファイルの `resolveTolerantly` 1 つだけである。**
- * 出力の種類ごとに 2 つの入口を用意するが、両方とも同じ実装を通る:
+ * **The only implementation of resolution is `resolveTolerantly` in this file.**
+ * There are two entry points for different kinds of output, but both go through the same implementation:
  *
- * | 入口 | 返すもの | 使う側 |
+ * | Entry point | Returns | Used by |
  * | --- | --- | --- |
- * | `resolve` | `Result<ResolvedDocument, ResolveError>`（壊れていれば解決済み文書を返さない） | 出版物の生成（未解決参照を含む LaTeX/PDF を出してはならない） |
- * | `resolveTolerantly` | 解決済み文書 + 診断リスト（壊れていても文書を返す） | 執筆支援ツール（壊れた箇所を画面に描き続ける） |
+ * | `resolve` | `Result<ResolvedDocument, ResolveError>` (returns no resolved document if broken) | Generating publications (must not output LaTeX/PDF containing unresolved references) |
+ * | `resolveTolerantly` | Resolved document + list of diagnostics (returns the document even if broken) | Writing-support tools (keep drawing broken spots on screen) |
  *
- * 以前は後者が無かったため、執筆支援側がラベル解決とノート配置を
- * 独立に再実装していた（F9 の反復が別の形で残っていた）。それをここへ吸収した。
+ * The latter used to be missing, so the writing-support side had reimplemented label resolution and
+ * note placement independently (the repetition of F9 survived in another form). That has been absorbed here.
  *
- * throw しない。エラーは Result で返す（docs/error-handling-strategy.md §1）。
+ * Does not throw. Errors are returned as a Result (docs/error-handling-strategy.md §1).
  */
 
 import { err, ok, type Result } from '../result.ts'
@@ -35,7 +35,7 @@ import type {
   RevisionNumber,
 } from './resolved-document.ts'
 
-/** 文書順のキー。先行実装のファイル名に相当する（ファイルシステムに依存しない語にしてある）。 */
+/** The key in document order. Corresponds to the file name in the predecessor implementation (worded so as not to depend on a file system). */
 export type SegmentKey = string
 
 export type SegmentSnapshot<L extends string = string, M = unknown> = {
@@ -54,11 +54,11 @@ export type ResolveOptions = {
   numbering: NumberingPolicy
   audience: Audience
   /**
-   * アンカーの前置。既定は空。
+   * Anchor prefix. Empty by default.
    *
-   * 書籍形式は「本体文書 + 解説文書」の合成として扱う（論点 A-3 の確定）。
-   * ブロック id は**文書内でしか一意でない**ので、2 文書を合成するとアンカーが衝突しうる。
-   * 合成する側が文書ごとに異なる前置を与えることで衝突を防ぐ。
+   * The book format is treated as a composition of "main document + commentary document" (settled in open question A-3).
+   * Block ids are **unique only within a document**, so composing two documents can make anchors collide.
+   * The composing side prevents collisions by giving each document a different prefix.
    */
   anchorPrefix?: string
 }
@@ -73,11 +73,11 @@ export type ResolveError =
   | { code: 'orphan_note'; noteIds: readonly string[] }
 
 /**
- * 解決中に見つかった不備を 1 件ずつ表したもの。
+ * A defect found during resolution, one per entry.
  *
- * `ResolveError` が「文書を出力してはならない理由」を集約 1 件で述べるのに対し、
- * こちらは**捨てずに画面へ出すための素材**なので 1 件ずつ独立に持つ。
- * `code` は `ResolveError` と同じ語彙にしてあり、両者を突き合わせられる。
+ * Whereas `ResolveError` states "the reason the document must not be output" as one aggregated entry,
+ * this is **material to show on screen instead of discarding**, so each is held independently.
+ * `code` uses the same vocabulary as `ResolveError`, so the two can be matched against each other.
  */
 export type ResolveDiagnostic =
   | { code: 'duplicate_segment_key'; key: SegmentKey }
@@ -88,13 +88,13 @@ export type ResolveDiagnostic =
   | { code: 'unresolved_reference'; fromBlockId: string; target: string }
   | { code: 'orphan_note'; noteId: string; targets: readonly string[] }
 
-/** 寛容な解決の結果。**壊れていても文書は必ず返す**。 */
+/** The result of tolerant resolution. **Always returns the document, even if broken**. */
 export type Resolution = {
   document: ResolvedDocument
   /**
-   * targets がどのブロックのラベルにも解決しなかったノート。
-   * `document.notesByBlockId` には現れない（置き場所が決まらないため）が、
-   * 黙って捨てると気付けないので、ここに集めて呼び出し側が表示できるようにする。
+   * Notes whose targets did not resolve to the label of any block.
+   * They do not appear in `document.notesByBlockId` (since their place cannot be determined), but
+   * silently discarding them would go unnoticed, so they are collected here for the caller to display.
    */
   orphanNotes: readonly ResolvedNote[]
   diagnostics: readonly ResolveDiagnostic[]
@@ -104,7 +104,7 @@ const titleOf = (title: TitleContent | null | undefined): TitleContent | null =>
 
 const originOf = (origin: Origin | undefined): Origin | null => origin ?? null
 
-/** セグメントは key の昇順が文書順（F1 の「ファイル名昇順」を一般化したもの）。 */
+/** Ascending key order of segments is document order (a generalization of "ascending file name order" in F1). */
 const byKey = (a: SegmentSnapshot, b: SegmentSnapshot): number =>
   a.key < b.key ? -1 : a.key > b.key ? 1 : 0
 
@@ -119,13 +119,13 @@ const duplicatesOf = (values: readonly string[]): string[] => {
 }
 
 /**
- * 版のスナップショットを解決済み文書へ写す。**不備があっても解決を止めない。**
+ * Maps a revision snapshot to a resolved document. **Resolution does not stop even if there are defects.**
  *
- * 不備は `diagnostics` に集め、文書側では次のように「壊れたまま表現」する:
- *   - 未解決参照 … `unresolvedRef` ノードとして残る（本文から消さない）
- *   - 迷子ノート … `orphanNotes` に残る（配置先が決まらないだけで、中身は解決済み）
- *   - id・ラベルの重複 … 後勝ちで解決し、重複した事実を診断に残す
- *   - 空文書 … ブロック 0 件の文書を返す
+ * Defects are collected in `diagnostics`, and the document "represents them as broken" as follows:
+ *   - unresolved reference ... stays as an `unresolvedRef` node (not removed from the body)
+ *   - orphan note ... stays in `orphanNotes` (only its placement is undetermined; its content is resolved)
+ *   - duplicate id / label ... resolved with the last one winning, and the duplication is recorded in diagnostics
+ *   - empty document ... returns a document with 0 blocks
  */
 export const resolveTolerantly = <L extends string, M>(
   revision: RevisionSnapshot<L, M>,
@@ -144,9 +144,9 @@ export const resolveTolerantly = <L extends string, M>(
   const notes: Note<L>[] = []
   for (const segment of ordered) {
     blocks.push(...segment.blocks)
-    // ノートは audience に関わらず**検証の対象**にする（id の一意性・targets の解決可能性は
-    // 出版物に載るかどうかと無関係に成り立つべき条件であり、迷子のノートを黙認しない）。
-    // 出版ターゲットで外れるのは**配置**だけである（I5）。
+    // Notes are **subject to validation** regardless of audience (id uniqueness and resolvability of targets are
+    // conditions that should hold whether or not they appear in the publication; orphan notes are not tolerated silently).
+    // What is dropped for publication targets is only **placement** (I5).
     notes.push(...(segment.notes ?? []))
   }
 
@@ -160,7 +160,7 @@ export const resolveTolerantly = <L extends string, M>(
     diagnostics.push({ code: 'duplicate_label', label })
   }
 
-  // ノート id はブロック id とも衝突しない（衝突するとアンカーが一意に決まらない）。
+  // Note ids do not collide with block ids either (a collision would make anchors ambiguous).
   const duplicatedNoteIds = duplicatesOf([
     ...notes.map((note) => note.id),
     ...blocks.map((block) => block.id),
@@ -169,15 +169,15 @@ export const resolveTolerantly = <L extends string, M>(
     diagnostics.push({ code: 'duplicate_note_id', noteId })
   }
 
-  // --- 採番（1 パス目）------------------------------------------------------
+  // --- Numbering (pass 1) ----------------------------------------------------
   const { numbering } = options
-  // 各深さで、同じ親の下に見出しが何個現れたか。番号は振り出し + (個数 - 1) になる。
-  // 個数で持つのは、振り出しが 0 のとき番号 0 と「まだ現れていない」を区別するため。
+  // At each depth, how many headings have appeared under the same parent. The number is start + (count - 1).
+  // It is held as a count to distinguish number 0 from "not yet appeared" when the start is 0.
   const headingCounts = [0, 0, 0, 0, 0, 0]
   const headingPath = (depth: number): number[] =>
     headingCounts
       .slice(0, depth)
-      // 祖先の見出しがまだ現れていない深さは 0 とする（振り出しが 1 の文書の従来の表示と同じ）。
+      // A depth whose ancestor heading has not yet appeared is 0 (the same as the existing display for documents starting at 1).
       .map((count, index) =>
         count === 0 ? 0 : numbering.headingStartNumbers[(index + 1) as HeadingLevel] + count - 1,
       )
@@ -209,7 +209,7 @@ export const resolveTolerantly = <L extends string, M>(
       continue
     }
 
-    // 見出しがまだ現れていない区間では前置を付けない（「0.1」のような番号を作らない）。
+    // In a stretch where no heading has appeared yet, no prefix is added (do not create numbers like "0.1").
     const resetAt = numbering.resetAt
     const prefix =
       resetAt === null || (headingCounts[resetAt - 1] ?? 0) === 0
@@ -223,7 +223,7 @@ export const resolveTolerantly = <L extends string, M>(
     numberByBlockId.set(block.id, { path, display: displayOf(path) })
   }
 
-  // --- 参照解決（2 パス目）--------------------------------------------------
+  // --- Reference resolution (pass 2) -----------------------------------------
   const blockByLabel = new Map<string, Block<L, M>>()
   for (const block of blocks) {
     for (const label of block.labels) blockByLabel.set(label, block)
@@ -247,8 +247,8 @@ export const resolveTolerantly = <L extends string, M>(
               fromBlockId,
               target: node.target,
             })
-            // 本文から消さずに「未解決である」という事実ごと残す。
-            // 出版ターゲットではこの後 `resolve` がエラーにするので出力へは出ない。
+            // Keep it in the body together with the fact that it is unresolved, instead of removing it.
+            // For publication targets, `resolve` then reports an error, so it never reaches the output.
             return {
               type: 'unresolvedRef',
               target: node.target,
@@ -287,7 +287,7 @@ export const resolveTolerantly = <L extends string, M>(
         origin,
       }
     }
-    // 見出し以外は必ず番号を持つ（採番パスで全件入れている）。
+    // Everything other than headings always has a number (the numbering pass sets all of them).
     const number = numberByBlockId.get(block.id) ?? { path: [], display: '' }
     if (block.kind === 'figure') {
       return {
@@ -309,8 +309,8 @@ export const resolveTolerantly = <L extends string, M>(
       statement,
       proof,
       origin: _origin,
-      // 身分は入力言語の第一級のフィールドであってプロジェクト固有メタデータではない。
-      // ここで取り出さないと `meta` の中へ紛れ込み、出力器から意味のある形で読めなくなる。
+      // standing is a first-class field of the input language, not project-specific metadata.
+      // If not extracted here it would slip into `meta` and could not be read by renderers in a meaningful form.
       standing: _standing,
       ...meta
     } = block
@@ -329,7 +329,7 @@ export const resolveTolerantly = <L extends string, M>(
     }
   })
 
-  // --- ノートの配置 ---------------------------------------------------------
+  // --- Note placement ---------------------------------------------------------
   const notesByBlockId: Record<string, ResolvedNote[]> = {}
   const orphanNotes: ResolvedNote[] = []
   for (const note of notes) {
@@ -341,15 +341,15 @@ export const resolveTolerantly = <L extends string, M>(
     const resolvedNote: ResolvedNote = {
       noteId: note.id,
       title: titleOf(note.title),
-      // 出版ターゲットでも本文の解決は走らせる（ノート内の未解決参照を見逃さないため）。
+      // The body is resolved even for publication targets (so as not to miss unresolved references inside notes).
       //
-      // ここは**先行実装から意図的に変えた 1 点**である。以前は迷子ノート（targets がどの
-      // ブロックにも解決しないノート）の本文を解決せずに読み飛ばしていたため、
-      // 「迷子でありかつ本文に未解決参照を含むノート」の未解決参照は検出されなかった。
-      // 今は迷子かどうかに関わらず本文を解決するので、その未解決参照も診断に出る。
-      // 副作用として `firstErrorOf` の優先順位により、そのようなノートがあるときに
-      // `resolve` が返すエラー種別が `orphan_note` から `unresolved_reference` へ変わる。
-      // 検出漏れが減る方向の変化であり、どちらにせよ出版は止まるので、こちらを採る。
+      // This is **one point deliberately changed from the predecessor implementation**. It used to skip the body
+      // of orphan notes (notes whose targets resolve to no block) without resolving it, so unresolved references
+      // in "a note that is orphaned and whose body contains an unresolved reference" were not detected.
+      // Now the body is resolved whether or not the note is orphaned, so those unresolved references also appear in diagnostics.
+      // As a side effect, because of the priority order of `firstErrorOf`, the error kind returned by `resolve` when
+      // such a note exists changes from `orphan_note` to `unresolved_reference`.
+      // The change reduces missed detections, and publication stops either way, so this is the one adopted.
       body: resolveNodes(note.body, note.id),
       anchor: anchorOf(note.id),
       targets: [...note.targets],
@@ -364,7 +364,7 @@ export const resolveTolerantly = <L extends string, M>(
       orphanNotes.push(resolvedNote)
       continue
     }
-    // 出版ターゲットでは**配置しない**（`notesByBlockId` は空で固定される。I5）。
+    // For publication targets, **do not place** them (`notesByBlockId` is fixed as empty; I5).
     if (options.audience === 'publication') continue
     for (const blockId of targetBlockIds) {
       const bucket = notesByBlockId[blockId]
@@ -387,10 +387,10 @@ export const resolveTolerantly = <L extends string, M>(
 }
 
 /**
- * 診断リストを、出版を止める理由 1 件へ畳む。
+ * Folds the list of diagnostics into one reason to stop publication.
  *
- * 判定の順序は「文書の形が壊れている → 中身の参照が壊れている」の順で、
- * 先に見つかった種別だけを返す（種別ごとに集約するのは、修正するとき同種をまとめて直すため）。
+ * The order of judgment is "the shape of the document is broken -> references in the content are broken",
+ * and only the kind found first is returned (aggregated per kind so that defects of the same kind are fixed together).
  */
 const firstErrorOf = (diagnostics: readonly ResolveDiagnostic[]): ResolveError | null => {
   const keys = diagnostics.flatMap((d) => (d.code === 'duplicate_segment_key' ? [d.key] : []))
@@ -421,10 +421,10 @@ const firstErrorOf = (diagnostics: readonly ResolveDiagnostic[]): ResolveError |
 }
 
 /**
- * 厳格な解決。不備が 1 件でもあれば**解決済み文書を返さない**。
+ * Strict resolution. If there is even one defect, **no resolved document is returned**.
  *
- * 出版物（LaTeX / PDF / 公開サイト）の生成はこちらを使う。壊れた文書を出力してはならないため。
- * 執筆中の画面のように「壊れていても表示し続ける」側は `resolveTolerantly` を使う。
+ * Generating publications (LaTeX / PDF / live site) uses this, because a broken document must not be output.
+ * The side that "keeps displaying even when broken", such as the writing screen, uses `resolveTolerantly`.
  */
 export const resolve = <L extends string, M>(
   revision: RevisionSnapshot<L, M>,

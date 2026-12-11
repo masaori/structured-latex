@@ -1,107 +1,110 @@
 # structured-latex
 
-証明・論文の正本を**構造化テキスト**として 1 つだけ持ち、そこから用途の異なる成果物を生成するシステム。
-正本が 1 つなので、出力形式ごとに内容が食い違う事故が構造的に起きない。
+A system that keeps a single source of truth for proofs and papers as **structured text**, and generates artifacts for different purposes from it.
+Because there is only one source of truth, the contents of different output formats structurally cannot drift apart.
 
-| 出力形式 | 用途 |
+| Output format | Purpose |
 | --- | --- |
-| 純粋な LaTeX | arXiv 等へ投稿できる形式 |
-| PDF | 印刷・配布 |
-| インタラクティブな Web サイト | Web 公開。閲覧者が操作できる |
-| 書籍形式 | 段組・コラムを差し挟みながら読み物として提供する |
+| Pure LaTeX | A format that can be submitted to arXiv and similar venues |
+| PDF | Printing and distribution |
+| Interactive website | Publishing on the web. Viewers can interact with it |
+| Book format | Provided as reading material, with multi-column layout and interspersed columns |
 
-加えて次を満たす。
+In addition, it satisfies the following.
 
-- **デザイン・レイアウトは利用者側でカスタマイズできる。** 出力の見た目を変えるのに本体を書き換えなくてよい。
-- **インフラは Terraform で構築する。** インタラクティブサイトをホスティングできる状態にする。
-- **構造化テキストを部分的にアップロードして画面を更新できる。**
-  論文をリアルタイムに更新しながら、同じサイトを複数人が同時に見る使い方を想定する。
+- **Design and layout can be customized on the consumer side.** Changing the look of the output does not require rewriting the system itself.
+- **Infrastructure is built with Terraform,** so that the interactive site can be hosted.
+- **Part of the structured text can be uploaded to update the screen.**
+  The intended use is several people viewing the same site at the same time while a paper is being updated in real time.
 
-## このシステムが持つもの
+## What this system owns
 
-**ドメインモデルが中心にあり、レンダラー（出力器）はその上に載るモジュールである。**
-入力言語（構造化テキストの語彙）の正本は、このシステムが 1 つだけ持つ。
-先行実装では同じ言語が 3 箇所で定義され、ラベル解決が 2 回書かれていた。それを 1 つにするのが存在理由。
-**解決（採番・参照解決・ノート配置）の実装は `domain-model/resolved/resolve.ts` 1 つだけ**で、
-出版物向けの厳格な `resolve` も、プレビュー向けの寛容な `resolveTolerantly` も同じ実装を通る。
+**The domain model is at the center, and the renderers are modules on top of it.**
+This system alone owns the single source of truth for the input language (the vocabulary of structured text).
+In the predecessor implementation, the same language was defined in 3 places and label resolution was written twice. Making it one is the reason this system exists.
+**Resolution (numbering, reference resolution, note placement) is implemented only once, in `domain-model/resolved/resolve.ts`**;
+both the strict `resolve` for publications and the tolerant `resolveTolerantly` for previews go through the same implementation.
 
 ```
 structured-latex/
-├── domain-model/          # 何にも依存しない。3 つの層を持つ
-│   ├── structured-text/   #   L1 入力言語（ブロック・ノード・ラベル・ノート）
-│   ├── entities/          #   L2 文書の集約（SSOT。zod-to-entity-definitions で記述）
-│   ├── api-contract/      #   L2 配信と受け入れの契約
-│   │                      #     live-site.ts（公開サイト）
-│   ├── resolved/          #   L3 解決済み文書（採番・参照解決を終えた中間表現）
-│   └── _gen/              #   生成物（ER 定義・relation・storage 割り当て）
-├── codegen/               # 生成器。domain-model にだけ依存する
-│   ├── structured-text-index/  #   ラベルのユニオン型・文書集約モジュール
-│   ├── entity-definitions/     #   ER 定義
-│   └── config/                 #   storage 宣言
-├── renderers/             # 出力器のモジュール。domain-model にだけ依存する
-│   ├── diagram/           #   図式の幾何（箱・枠・矢印の座標）。HTML と LaTeX が共有する
-│   ├── html/              #   静的HTML出力で共有する既定UI
-│   └── latex/             #   LaTeX 出力で共有する部品（図式の TikZ）
-├── examples/              # 利用例（生成器と型検査の実証対象）
-├── tools/                 # 負テスト・依存方向の検査
-├── tsconfig.base.json     # 共有コンパイラ設定（システム自身・各プロジェクトが継承）
-└── docs/                  # 設計ドキュメント
+├── domain-model/          # Depends on nothing. Has 3 layers
+│   ├── structured-text/   #   L1 input language (blocks, nodes, labels, notes)
+│   ├── entities/          #   L2 document aggregate (SSOT; written with zod-to-entity-definitions)
+│   ├── api-contract/      #   L2 delivery and ingestion contracts
+│   │                      #     live-site.ts (live site)
+│   ├── resolved/          #   L3 resolved document (intermediate representation after numbering and reference resolution)
+│   └── _gen/              #   generated files (ER definitions, relations, storage assignments)
+├── codegen/               # Generators. Depend only on domain-model
+│   ├── structured-text-index/  #   label union types, document aggregate module
+│   ├── entity-definitions/     #   ER definitions
+│   └── config/                 #   storage declarations
+├── renderers/             # Renderer modules. Depend only on domain-model
+│   ├── diagram/           #   diagram geometry (coordinates of boxes, groups, edges). Shared by HTML and LaTeX
+│   ├── html/              #   default UI shared by the static HTML output
+│   └── latex/             #   parts shared by the LaTeX output (TikZ for diagrams)
+├── examples/              # Usage examples (the subjects on which the generators and type checks are demonstrated)
+├── tools/                 # Negative type tests, dependency direction check
+├── tsconfig.base.json     # Shared compiler settings (inherited by the system itself and by each project)
+└── docs/                  # Design documents
 ```
 
-依存方向は一方向で、逆流・循環は禁止（`npm run check:deps` が実際の import を読んで検査する）。
-各論文の `tools/build-html.ts` は `content/` から静的HTMLを生成し、既定UIを
-`renderers/html/` から利用する。既定UIが持つのは、章ナビゲーション
-（`chapter-navigation.ts`）と、主定理・サブ定理の見せ方（`theorem-standing.ts`）である。
-章ナビゲーションは、画面が広いときは見出しどおりのサイドツリー、スマートフォン幅のときは
-ハンバーガーで開閉する目次パネルになる。**どちらも入れ子を含む全階層の見出しを出す**
-（モバイルだけ最上位に間引くと、節へ直接移動できない）。
+Dependencies go in one direction; backflow and cycles are forbidden (`npm run check:deps` reads the actual imports and checks them).
+Each paper's `tools/build-html.ts` generates static HTML from `content/` and uses the default UI
+from `renderers/html/`. The default UI consists of chapter navigation
+(`chapter-navigation.ts`) and the presentation of main theorems and sub-theorems (`theorem-standing.ts`).
+Chapter navigation is a side tree following the headings on wide screens, and a table-of-contents panel
+opened and closed with a hamburger at smartphone width. **Both show headings at all levels, including nested ones**
+(if mobile were thinned to the top level only, you could not jump directly to a section).
+The reader-facing strings of the default UI ("Contents", "Main theorems in this section", …) are passed by the
+consumer in the document's language: `DEFAULT_UI_TEXT.en` (the default) or `DEFAULT_UI_TEXT.ja` from
+`renderers/html/ui-text.ts`, or any object of the same shape (`DefaultUiText`).
 
-## 図式
+## Diagrams
 
-章の依存関係のような箱・枠・矢印の図は、図表ブロック `figure` の `content` に図式ノード
-`diagram(...)` を置いて書く。箱の位置は著者が格子（列 `column`・行 `row`）で決め、
-矢印は上の行から下の行へ向かう。自動レイアウトはしないので、矢印のねじれは位置を変えて解く。
+Diagrams of boxes, groups, and edges, such as the dependencies between chapters, are written by placing a diagram node
+`diagram(...)` in the `content` of a figure block `figure`. The author decides box positions on a grid (column `column`, row `row`),
+and edges go from an upper row to a lower row. There is no automatic layout, so tangled edges are resolved by changing positions.
 
 ```typescript
 diagram({
-  groups: [{ id: 'partition', title: ['分配関数'] }],
+  groups: [{ id: 'partition', title: ['Partition function'] }],
   boxes: [
-    { id: 'trace', title: ['転送行列による表示'], group: 'partition', column: 0, row: 0 },
-    { id: 'projection', title: ['射影と ', math('V^{(+)}')], group: 'partition', column: 0, row: 1 },
+    { id: 'trace', title: ['Representation by the transfer matrix'], group: 'partition', column: 0, row: 0 },
+    { id: 'projection', title: ['Projection and ', math('V^{(+)}')], group: 'partition', column: 0, row: 1 },
   ],
   edges: [{ from: 'trace', to: 'projection' }],
 })
 ```
 
-- 未宣言の枠・箱への参照は型で落ちる。id・位置の重複、上向きの矢印は実行時検証で落ちる。
-- 座標は `renderers/diagram/layout.ts` の `layoutDiagram` だけが計算する。矢印は直交折れ線で、
-  途中の行の箱にも枠の題にも重ならない。重ならずに引けない配置は誤りとして返す。
-- HTML は `renderers/html/diagram.ts`（SVG の線と、その上に重ねた HTML の題。幅に合わせて縮む）、
-  LaTeX は `renderers/latex/diagram.ts`（TikZ。版面の幅に収まるよう座標と文字を同じ倍率で縮める）で描く。
-  題の地の文・数式の描き方は利用側が関数で渡す。
+- References to undeclared groups or boxes fail the type check. Duplicate ids or positions and upward edges fail runtime validation.
+- Coordinates are computed only by `layoutDiagram` in `renderers/diagram/layout.ts`. Edges are orthogonal polylines and
+  overlap neither the boxes in intermediate rows nor the group titles. A placement in which edges cannot be drawn without overlap is returned as an error.
+- HTML is drawn by `renderers/html/diagram.ts` (SVG lines with HTML titles overlaid on top; shrinks to fit the width), and
+  LaTeX by `renderers/latex/diagram.ts` (TikZ; scales coordinates and text by the same factor to fit the text width).
+  How running text and math in titles are drawn is passed in as functions by the caller.
 
-## 主定理とサブ定理
+## Main theorems and sub-theorems
 
-定理・主張のブロックは、その文書での**身分**を宣言できる。
+Theorem and claim blocks can declare their **standing** in the document.
 
 ```typescript
 { id: '…', kind: 'theorem', standing: 'mainTheorem', labels: […], statement: […] }
 ```
 
-- 宣言できるのは `theorem` / `claim` だけである。定義・注意・ノート・概要・見出し・図表に書くと、
-  型検査と実行時検証の両方で落ちる。
-- **宣言が無ければサブ定理**として扱う。主定理は印を付けたものだけである。
-- 身分は意味であって体裁ではない（[docs/domain-model.md](docs/domain-model.md) §7.2）。
-  見せ方は出力器が決める: HTML の既定UIは、各見出しの冒頭にその見出しに属する主定理を列挙し、
-  サブ定理のブロックを題名だけ見せて既定で閉じる（`details` / `summary` なので JavaScript に
-  依存しない）。定義・注意は身分を持たないので閉じない。LaTeX / PDF の出力は身分で変わらない。
+- Only `theorem` / `claim` can declare it. Writing it on a definition, remark, note, overview, heading, or figure
+  fails both the type check and runtime validation.
+- **Without a declaration, a block is treated as a sub-theorem.** Only the marked ones are main theorems.
+- Standing is semantics, not presentation ([docs/domain-model.md](docs/domain-model.md) §7.2).
+  The renderer decides how it is shown: the HTML default UI lists, at the start of each heading, the main theorems belonging to that heading,
+  and shows sub-theorem blocks with only their titles, closed by default (it uses `details` / `summary`, so it does not depend
+  on JavaScript). Definitions and remarks have no standing, so they are not closed. The LaTeX / PDF output does not change with standing.
 
-この `standing` は平坦な既存文書の互換入力である。新しい文書構造では、主従をブロック自身の
-絶対的属性にせず、下記の節所属と要素グループから導出する。
+This `standing` is the compatibility input for existing flat documents. In the new document structure, primary vs. supporting is not
+an absolute attribute of the block itself, but is derived from section membership and element groups, described below.
 
-## 節と要素グループ
+## Sections and element groups
 
-章立て、要素の所属、主従を文書順から推測せず、入力の木として宣言できる。
+The chapter structure, the membership of elements, and primary vs. supporting can be declared as a tree in the input, instead of being inferred from document order.
 
 ```typescript
 const structure = defineDocumentStructure({
@@ -110,7 +113,7 @@ const structure = defineDocumentStructure({
     kind: 'section',
     id: 'transfer-matrix',
     labels: ['sec:transfer-matrix'],
-    title: { text: '転送行列' },
+    title: { text: 'Transfer matrix' },
     children: [{
       role: 'primary',
       element: {
@@ -130,89 +133,89 @@ const structure = defineDocumentStructure({
 const compiled = compileDocumentStructure(structure)
 ```
 
-大きな文書では、各章を `defineSection(...)` で個別に型検査し、その章の配列を
-`content/*.ts` の default export にする。生成器は構造を直接読み、実行時には平坦なブロック列へ
-正規化し、型検査では `BlocksOfSections` により同じ順序のタプルへ平坦化する。これにより、文書全体を
-一つの巨大なリテラルとして比較する TypeScript の型計算上限を避けながら、大域的な ID・ラベル検査を保つ。
+In large documents, each chapter is type-checked individually with `defineSection(...)`, and the array of those chapters is
+the default export of `content/*.ts`. The generator reads the structure directly, normalizes it into a flat sequence of blocks at runtime,
+and at type-check time flattens it into a tuple in the same order with `BlocksOfSections`. This avoids TypeScript's type computation limits
+that would be hit by comparing the whole document as one huge literal, while keeping the global ID and label checks.
 
-- `section` の再帰が章・節・項の親子関係そのものであり、`level` は木の深さから生成される。
-- `elementGroup.focus` はそのまとまりの中心で、定理・主張・定義を置ける。
-- 節に `role: 'primary'` で属するグループの中心が、主定理・主な主張・主な定義になる。
-- `role: 'supporting'` は節の主要要素を支えるグループである。
-- グループ内の役割が、中心に対する定義・補助主張・下位グループ・説明・図表の関係を表す。
-- `beforeFocus` / `afterFocus` により、中心が一つであることを保ったまま提示順も確定する。
+- The recursion of `section` is exactly the parent-child relationship of chapters, sections, and subsections; `level` is generated from the depth of the tree.
+- `elementGroup.focus` is the focus of the group; a theorem, claim, or definition can be placed there.
+- The focus of a group belonging to a section with `role: 'primary'` becomes a main theorem, main claim, or main definition.
+- `role: 'supporting'` is a group that supports the primary elements of the section.
+- Roles within a group express the relationship to the focus: definitions, auxiliary claims, subgroups, explanations, and figures.
+- `beforeFocus` / `afterFocus` fix the presentation order while keeping a single focus.
 
-`compileDocumentStructure` は既存のセグメント契約へ渡せる平坦な `blocks` と、節・グループ所属を
-保持した索引を同時に返す。同じブロックの複数所属、構造 ID 重複、6 段を超える節は Result の
-エラーになる。外部 JSON は `createRuntimeSchema().validateDocumentStructure` で同じ形を検査する。
+`compileDocumentStructure` returns, at the same time, a flat `blocks` that can be passed to the existing segment contract and an index that
+keeps section and group membership. Multiple memberships of the same block, duplicate structure IDs, and sections deeper than 6 levels are Result
+errors. External JSON is checked against the same shape with `createRuntimeSchema().validateDocumentStructure`.
 
-HTML は `renderers/html/primary-elements.ts` を使う。`primaryElementEntriesOf` が明示された所属から
-主要要素を取り出し、`renderPrimaryElementsLead` が「この節の主な定義」と
-「この節の主定理・主張」を分けて節冒頭へ表示する。
+HTML uses `renderers/html/primary-elements.ts`. `primaryElementEntriesOf` extracts primary elements from the explicit
+memberships, and `renderPrimaryElementsLead` shows "the main definitions of this section" and
+"the main theorems and claims of this section" separately at the start of the section.
 
-## 使う側がやること
+## What the consumer does
 
 ```typescript
-// 1. 生成された Label（実在するラベルのユニオン型）を受け取り、
-// 2. プロジェクト固有メタデータを宣言し（不要なら省略）、
-// 3. ファクトリを具体化する
+// 1. Receive the generated Label (a union type of the labels that actually exist),
+// 2. declare project-specific metadata (omit it if not needed),
+// 3. and instantiate the factory
 const { defineBlocks, defineNotes, defineDocumentStructure, defineSection, ref } = createStructuredTextSchema<Label, Meta>()
 ```
 
-あとは `content/*.ts` にブロック列を書くだけで、次が**書いた瞬間に型で落ちる**。
+After that, just write block sequences in `content/*.ts`, and the following **fail the type check the moment you write them**.
 
-- 存在しないラベルへの参照（近い綴りの候補付き）
-- ブロック id・ラベル・ノート id の重複（ファイルを跨いでも）
-- 種別ごとに許されないフィールド（見出しに本文、定理型に `level` 等）
-- フィールド名の打ち間違い（`proof` → `proofs`。証明が黙って消える事故を塞ぐ）
-- プロジェクト固有メタデータの条件違反
+- References to labels that do not exist (with suggestions of similar spellings)
+- Duplicate block ids, labels, and note ids (even across files)
+- Fields not allowed for a given kind (body text on a heading, `level` on a theorem-like block, etc.)
+- Misspelled field names (`proof` → `proofs`; this closes off the accident of a proof silently disappearing)
+- Violations of the conditions on project-specific metadata
 
-何が型で落ち、何が実行時検査に残るかは [docs/type-coverage.md](docs/type-coverage.md)（根拠つき）。
+What fails the type check and what is left to runtime checks is in [docs/type-coverage.md](docs/type-coverage.md) (with rationale).
 
-## 検査
+## Checks
 
 ```sh
-pnpm install   # 初回のみ（Node 22.18 以降が必要）
-npm run check  # ER 定義の鮮度 → 生成物の鮮度 → 型検査 → 依存方向 → 単体テスト → 負テスト
+pnpm install   # first time only (requires Node 22.18 or later)
+npm run check  # ER definitions freshness → generated files freshness → type check → dependency direction → unit tests → negative type tests
 ```
 
-Actions（`.github/workflows/check.yml`）が、main への push と pull request で同じ `npm run check` を回す。
+Actions (`.github/workflows/check.yml`) runs the same `npm run check` on pushes to main and on pull requests.
 
-## 利用者がこのシステムを読む形
+## How consumers read this system
 
-利用者（論文を持つリポジトリ。`masaori/math` など）は、このリポジトリを git の submodule として取り込み、
-**コミットを固定して読む。** 論文は submodule の置き場をパスで指す（`tsconfig.base.json` の継承、
-`codegen/structured-text-index/cli.ts` の起動、`domain-model/` と `renderers/` の import）。
+Consumers (repositories that hold papers, such as `masaori/math`) include this repository as a git submodule and
+**read it pinned to a commit.** Papers point to the submodule's location by path (inheriting `tsconfig.base.json`,
+invoking `codegen/structured-text-index/cli.ts`, importing from `domain-model/` and `renderers/`).
 
-npm のパッケージとしては配らない。システムは TypeScript のソースを Node の型の除去で直に実行しており、
-Node は `node_modules` の下の `.ts` の型を除去しない（`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`）。
+It is not distributed as an npm package. The system runs its TypeScript sources directly using Node's type stripping,
+and Node does not strip types from `.ts` files under `node_modules` (`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`).
 
-main へ入れた変更が利用者に効くのは、利用者が submodule の固定先をそのコミットへ進めたときである。
-入力言語・生成器・`tsconfig.base.json`・`renderers/` を変えると利用者の論文が落ちうるので、
-固定先を進める側は、利用者の論文の検査も通ることを確かめてから進める。
+A change merged into main takes effect for a consumer when the consumer advances the submodule's pinned commit to that commit.
+Changing the input language, the generators, `tsconfig.base.json`, or `renderers/` can break consumers' papers, so
+whoever advances the pinned commit confirms that the consumers' paper checks also pass before advancing it.
 
-## ローカライズ
+## Localization
 
-ローカライズは出力器の都合ではなく、文書集約の第一級概念である。**1 本の文書は言語中立な
-構造を 1 つだけ持ち、原文ロケールをその構造の正本とする。** 翻訳は別文書・別ラベル集合ではなく、
-同じセグメント・ブロック・参照関係に対するロケール別の表層である。
+Localization is not a renderer concern but a first-class concept of the document aggregate. **A single document has exactly one
+language-neutral structure, and the source locale is the source of truth for that structure.** A translation is not a separate document or a separate label set,
+but a per-locale surface over the same segments, blocks, and references.
 
-- 共有するもの: 文書 ID、セグメント順、ブロック／ノート ID、ラベル、ブロック種別、採番入力、
-  数式ノードの LaTeX、参照先、引用キー、画像資産キー、プロジェクト固有の意味メタデータ。
-- ロケールごとに変えられるもの: 文書・ブロック・ノートの題名、地の文、TODO の文言、参照表示、
-  引用箇所、画像の代替文。
-- 原文ロケールと利用可能ロケール、各翻訳の翻訳元は明示する。利用可能とは構造検査まで通って
-  解決できるロケールを指し、予定中・欠落中の翻訳は含めない。
+- Shared: document ID, segment order, block / note IDs, labels, block kinds, numbering inputs,
+  LaTeX of math nodes, reference targets, citation keys, image asset keys, project-specific semantic metadata.
+- Changeable per locale: titles of documents, blocks, and notes; running text; TODO wording; reference display text;
+  citation locators; image alt text.
+- The source locale, the available locales, and the translated-from locale of each translation are explicit. Available means locales that
+  pass the structure checks and can be resolved; planned or missing translations are not included.
 
-`resolveLocalized` は選択ロケールを解決済み文書へ運ぶとともに、原文と翻訳の構造を照合する。
-ロケールタグ不正・非正準表記、原文不在、翻訳元の循環・不整合、要求ロケールの欠落、セグメント／ブロック／
-ラベル／共有ノードの構造ドリフトは Result のエラーとして検出する。翻訳本文がまだ無いことを
-黙って原文へフォールバックさせない。
+`resolveLocalized` carries the selected locale into the resolved document and checks the structure of the source text against the translations.
+Invalid or non-canonical locale tags, a missing source text, cycles or inconsistencies in translated-from, a missing requested locale, and structural drift of segments / blocks /
+labels / shared nodes are detected as Result errors. When a translation's text does not exist yet,
+it does not silently fall back to the source text.
 
-既存の `content/` と `notes/` を持つプロジェクトは、無変更で原文ロケール `ja` だけを持つ
-文書として扱える。したがって Ising と可解格子の日本語本文を移し替える必要はない。英語版を
-追加するときだけ、同じラベル型を使うロケール別のスナップショットを `LocalizedRevisionSnapshot`
-へ束ねる。翻訳本文の作成はこのシステム変更の範囲外である。
+Existing projects with `content/` and `notes/` can be treated, without changes, as documents that have only the source locale `ja`.
+So the Japanese text of Ising and the integrable lattice does not need to be moved. Only when adding an English version
+are per-locale snapshots that use the same label type bundled into a `LocalizedRevisionSnapshot`.
+Writing the translated text is outside the scope of this system change.
 
 ```typescript
 const localized = {
@@ -240,10 +243,10 @@ const result = resolveLocalized(localized, 'en', {
 })
 ```
 
-翻訳側では文字列だけを変え、数式・参照先・画像資産・ブロック対応を変えない。入力が TypeScript
-を経由しない場合にも、同じ規則を実行時スキーマとローカライゼーション検査が確認する。
+On the translation side, only strings change; math, reference targets, image assets, and block correspondence do not. Even when the input does not go through
+TypeScript, the runtime schema and the localization checks enforce the same rules.
 
-生成器にも翻訳ソースを明示できる。設定が無い既存プロジェクトは暗黙に原文 `ja` だけとなる。
+The translation sources can also be given to the generator explicitly. Existing projects without the setting implicitly have only the source `ja`.
 
 ```typescript
 // locales.config.ts
@@ -260,21 +263,21 @@ export default {
 }
 ```
 
-`npm run gen` / `--check` は原文のラベル型を生成し、設定された全翻訳を原文構造と
-照合する。翻訳側も同じ生成済み `Label` を使うため、翻訳が未登録ラベルを宣言したり、
-存在しないラベルを参照したりすれば型検査で止まる。翻訳にしか無いブロック（下記）の
-ラベルだけは `TranslationOnlyLabel` として別に生成し、`AnyLocaleLabel = Label |
-TranslationOnlyLabel` を翻訳側の受け口にする。**原文はこの型を使わない**
-（原文が翻訳限定ラベルを指せば、原文の解決で未解決参照になる）。
+`npm run gen` / `--check` generates the label type of the source text and checks every configured translation against the source
+structure. The translations also use the same generated `Label`, so if a translation declares an unregistered label
+or references a label that does not exist, the type check stops it. Only the labels of blocks that exist only in a translation (below)
+are generated separately as `TranslationOnlyLabel`, and `AnyLocaleLabel = Label |
+TranslationOnlyLabel` is the entry type for the translation side. **The source text does not use this type**
+(if the source text pointed to a translation-only label, it would be an unresolved reference when resolving the source text).
 
-### 意図した差の宣言（allowance）
+### Declaring intended divergences (allowance)
 
-既定は「翻訳は原文と同じ構造を持つ」であり、差はすべて違反である。しかし実在の投稿稿は
-**意図した差**を持ちうる（原文に無い節を足す、リポジトリ内部のパス表記を落とす、
-数式中の `\text{}` の中身を訳す、引用ノードを足す、など）。これを「検査を緩める」ことで
-通すと、意図しない訳し落としまで一緒に通る。
+The default is "a translation has the same structure as the source text", and every divergence is a violation. However, real submitted manuscripts
+can have **intended divergences** (adding a section not in the source text, dropping repository-internal path notation,
+translating the contents of `\text{}` in math, adding citation nodes, etc.). Letting these through by "loosening the check"
+would also let unintended omissions in translation through.
 
-そこで差は 1 件ずつ `LocalizationAllowance` へ渡し、**説明できなかったものだけ**を違反にする。
+So each divergence is passed one at a time to a `LocalizationAllowance`, and **only those that could not be explained** become violations.
 
 ```typescript
 // locales.config.ts
@@ -286,48 +289,52 @@ export default {
       translatedFrom: 'ja',
       contentDir: 'locales/en/content',
       allowance: {
-        // 値は翻訳してよいが、**宣言の有無は一致していなければならない**メタデータ。
+        // Metadata whose values may be translated, but **whose presence or absence must match**.
         localeSpecificMetaKeys: ['realEscape'],
-        // 差 1 件ごとに呼ばれる。説明するなら空でない理由を必ず返す。
-        explain: (divergence) => ({ explained: true, reason: '…なぜ訳し落としではないか…' }),
+        // Called once per divergence. If it explains the divergence, it must return a non-empty reason.
+        explain: (divergence) => ({ explained: true, reason: '…why this is not a missed translation…' }),
       },
     },
   ],
 }
 ```
 
-`explain` が受け取る差は 4 種類（`TranslationDivergence`）。
+The divergences `explain` receives are of 4 kinds (`TranslationDivergence`).
 
-| 種類 | いつ上がるか |
+| Kind | When it is raised |
 | --- | --- |
-| `translation_only_segment` | 翻訳にしか無いファイル。**認めても中のブロックは 1 件ずつ理由を要求する** |
-| `translation_only_block` | 翻訳にしか無いブロック |
-| `node_structure` | 数式・参照・引用・画像の骨格（値と位置と入れ子）が原文と違う |
-| `block_meta` | 意味メタデータが原文と違う（`localeSpecificMetaKeys` を除く） |
+| `translation_only_segment` | A file that exists only in the translation. **Even if accepted, each block inside still requires its own reason** |
+| `translation_only_block` | A block that exists only in the translation |
+| `node_structure` | The skeleton of math, references, citations, or images (values, positions, and nesting) differs from the source text |
+| `block_meta` | Semantic metadata differs from the source text (excluding `localeSpecificMetaKeys`) |
 
-原文にあるものが翻訳から消えた場合（`missing_translated_segment` /
-`missing_translated_block`）は allowance へ渡さない。**喪失は宣言で正当化できない。**
-「説明した」と答えたのに理由が空なら `empty_divergence_reason` として違反にする。
+When something in the source text has disappeared from the translation (`missing_translated_segment` /
+`missing_translated_block`), it is not passed to the allowance. **A loss cannot be justified by a declaration.**
+If the answer is "explained" but the reason is empty, it is a violation as `empty_divergence_reason`.
 
-## 開発の思想
+## Development philosophy
 
-`docs/` は [software-development-docs-template](https://github.com/masaori/software-development-docs-template)
-から複製したものであり、**開発はこれに厳密に従う**。
+`docs/` is derived from the maintainer's software-development docs template,
+and **development follows it strictly**.
 
-- エントロピー（選択肢の多さ）の最小化を最優先する（`docs/programming-philosophy.md`）
-- 原理主義的な DDD。ドメインモデルを BE から FE の UI 構造まで一貫して貫く
-- 依存関係のコントロール（Clean Architecture / FSD）を厳密に運用する
-- 型安全を絶対条件とする（`docs/language-selection.md`）
-- インフラは Terraform による IaC（`docs/infrastructure.md`）
+- Give top priority to minimizing entropy (the number of choices) (`docs/programming-philosophy.md`)
+- Fundamentalist DDD. The domain model runs consistently from the BE to the FE UI structure
+- Strictly control dependencies (Clean Architecture / FSD)
+- Type safety is an absolute requirement (`docs/language-selection.md`)
+- Infrastructure is IaC with Terraform (`docs/infrastructure.md`)
 
-## ドキュメント
+## Documents
 
-| ドキュメント | 内容 |
+| Document | Contents |
 | --- | --- |
-| [docs/domain-model.md](docs/domain-model.md) | ドメインモデルの正本。概念・集約・不変条件・確定した設計判断 |
-| [docs/type-coverage.md](docs/type-coverage.md) | 型で落とすもの／実行時に残すものの切り分けと根拠 |
-| [docs/domain-model.md](docs/domain-model.md#532-ローカライズ) | 原文・翻訳・構造 SSOT・不変条件 |
-| [docs/milestones.md](docs/milestones.md) | マイルストーン |
-| [docs/authoring-notes.md](docs/authoring-notes.md) | 書き方の注意。利用側が踏んだ落とし穴と回避手順 |
-| [docs/design-notes/](docs/design-notes/) | 個別の設計判断の詳細な根拠 |
-| [MEMORY.md](MEMORY.md) | 引き継ぎメモ |
+| [docs/domain-model.md](docs/domain-model.md) | The source of truth for the domain model. Concepts, aggregates, invariants, settled design decisions |
+| [docs/type-coverage.md](docs/type-coverage.md) | The split between what is caught by types and what is left to runtime, with rationale |
+| [docs/domain-model.md](docs/domain-model.md#532-localization) | Source text, translations, structural SSOT, invariants |
+| [docs/milestones.md](docs/milestones.md) | Milestones |
+| [docs/authoring-notes.md](docs/authoring-notes.md) | Authoring notes. Pitfalls consumers have hit and how to avoid them |
+| [docs/design-notes/](docs/design-notes/) | Detailed rationale for individual design decisions |
+| [MEMORY.md](MEMORY.md) | Handover notes |
+
+## License
+
+[MIT](LICENSE)

@@ -1,298 +1,297 @@
-# ドメインモデル
+# Domain model
 
-マイルストーン M1（[milestones.md](./milestones.md)）の成果物。
-構造化テキストという単一の正本から複数の出力を生成するにあたって、
-**何が概念として存在し、どれが同一性を持ち、どの不変条件をどの境界で保つか**を定める。
+An artifact of milestone M1 ([milestones.md](./milestones.md)).
+In generating multiple outputs from a single source of truth, structured text,
+this document settles **what exists as a concept, which concepts have identity, and which invariants are kept at which boundary**.
 
-方針の前提は [programming-philosophy.md](./programming-philosophy.md)（エントロピー最小化・原理主義的 DDD）、
-[architecture-overview.md](./architecture-overview.md)（SSOT・依存方向・Bounded Context の分割基準）、
-[language-selection.md](./language-selection.md)（型安全を絶対条件とする）である。
+The premises of the approach are [programming-philosophy.md](./programming-philosophy.md) (entropy minimization, fundamentalist DDD),
+[architecture-overview.md](./architecture-overview.md) (SSOT, dependency direction, criteria for splitting bounded contexts),
+and [language-selection.md](./language-selection.md) (type safety as an absolute requirement).
 
-本ドキュメントは**白紙から書いていない**。先行 2 実装
-（`exact-solution-of-2d-ising-model/structured-latex/`、`realtime-web-preview/`）と
-その分岐（`integrable-lattice/structured-latex/`）を一次情報として読み、
-そこで既に決まっている事柄を §1 に列挙したうえで、その上に載せている。
+This document was **not written from a blank slate**. It reads the two predecessor implementations
+(`exact-solution-of-2d-ising-model/structured-latex/`, `realtime-web-preview/`) and
+their fork (`integrable-lattice/structured-latex/`) as primary sources,
+lists in §1 what has already been decided there, and builds on top of that.
 
-> **旧パスの読み替え。** 上記の `realtime-web-preview/`（リポジトリ直下の独立アプリ）は、
-> その後一度システム内へ吸収されたが、2026-08-15 に廃止・削除された。
-> 本ドキュメントで `realtime-web-preview/...` と書かれているものは、
-> **当時そこにあった**という歴史の記録である（無かったことにはしない）。残した機能の対応先は次のとおり。
+> **Reading old paths.** The `realtime-web-preview/` mentioned above (a standalone app at the repository root)
+> was later absorbed into the system once, but was abolished and deleted on 2026-08-15.
+> Where this document writes `realtime-web-preview/...`, it is a historical record that the thing
+> **was there at the time** (we do not pretend it never existed). The functions that were kept now live here:
 >
-> | 当時の場所 | 現在 |
+> | Location at the time | Now |
 > |---|---|
-> | `realtime-web-preview/backend/`, `frontend/`, `docs/` | 廃止。必要な履歴は git に残る |
-> | `realtime-web-preview/domain-model/src/block.ts`（言語の 3 度目の定義。撤去直前は `structured-text.ts` に改名されていた） | 廃止。`structured-latex/domain-model/structured-text/` に一本化 |
-> | `realtime-web-preview/domain-model/src/note-placement.ts`, `frontend/src/pages/document-view/ui/ref-resolver.ts`（独自の解決） | 廃止。`structured-latex/domain-model/resolved/resolve.ts` の `resolveTolerantly` に一本化（**F9 は解消済み**） |
-> | `realtime-web-preview/domain-model/src/api-contract.ts` | 専用アプリとともに廃止。公開サイト契約は `structured-latex/domain-model/api-contract/live-site.ts` |
+> | `realtime-web-preview/backend/`, `frontend/`, `docs/` | Abolished. The necessary history remains in git |
+> | `realtime-web-preview/domain-model/src/block.ts` (the third definition of the language; just before removal it had been renamed to `structured-text.ts`) | Abolished. Unified into `structured-latex/domain-model/structured-text/` |
+> | `realtime-web-preview/domain-model/src/note-placement.ts`, `frontend/src/pages/document-view/ui/ref-resolver.ts` (its own resolution) | Abolished. Unified into `resolveTolerantly` in `structured-latex/domain-model/resolved/resolve.ts` (**F9 has been resolved**) |
+> | `realtime-web-preview/domain-model/src/api-contract.ts` | Abolished together with the dedicated app. The live-site contract is `structured-latex/domain-model/api-contract/live-site.ts` |
 
-個別の設計判断の詳細な根拠は `docs/design-notes/` に分けてある。
-本ドキュメントには結論と、モデルに効く部分だけを書く。
+The detailed rationale for individual design decisions is split out into `docs/design-notes/`.
+This document contains only the conclusions and the parts that affect the model.
 
-## 0. このシステムが持つもの・持たないもの
+## 0. What this system owns and does not own
 
-**このシステム（`structured-latex/`）が、構造化テキストという入力言語の正本を 1 つだけ持つ。**
-レンダラー（出力器）は、そのドメインモデルの上に載る**モジュール**であって、逆ではない。
+**This system (`structured-latex/`) owns the one and only source of truth for the input language called structured text.**
+Renderers are **modules** that sit on top of that domain model, not the other way around.
 
-一次情報が示していたのは、同じ言語が 3 回定義されている状態である。
+What the primary sources showed was a state in which the same language was defined three times.
 
-| 場所 | 何を定義していたか |
+| Location | What it defined |
 |---|---|
-| `exact-solution-of-2d-ising-model/structured-latex/schema.ts` | ブロック・ノード・ラベル・ノートの型と実行時検証 |
-| `integrable-lattice/structured-latex/schema.ts` | 上を複製し、住処・ℝ 脱出・検証紐づけを追加したもの |
-| `realtime-web-preview/domain-model/src/block.ts`（当時のパス。現在は廃止） | 同じ言語の 3 度目の定義（Zod） |
+| `exact-solution-of-2d-ising-model/structured-latex/schema.ts` | Types and runtime validation for blocks, nodes, labels, and notes |
+| `integrable-lattice/structured-latex/schema.ts` | A copy of the above, with habitat, ℝ-escape, and verification links added |
+| `realtime-web-preview/domain-model/src/block.ts` (path at the time; now abolished) | A third definition of the same language (Zod) |
 
-加えて、ラベル → ブロックの解決が 2 回、独立に実装されている（F9）。
-**この重複を 1 つにすることが、このシステムの存在理由である。**
+In addition, label → block resolution was implemented twice, independently (F9).
+**Reducing this duplication to one is the reason this system exists.**
 
-したがって所有関係はこうなる。
+Ownership is therefore as follows.
 
-| 誰が持つか | 何を |
+| Who owns it | What |
 |---|---|
-| このシステム | 入力言語の語彙（ブロック・ノードの種別）、検査、解決、生成器 |
-| 各プロジェクト | 文書の中身（`content/`）、プロジェクト固有メタデータの**宣言**、生成物 |
-| 組み込み開発者 | 体裁（テーマ・レイアウト・採番方針） |
+| This system | The vocabulary of the input language (block and node kinds), checks, resolution, generators |
+| Each project | The document content (`content/`), the **declaration** of project-specific metadata, generated files |
+| Integrator | Presentation (theme, layout, numbering policy) |
 
-**語彙を増やせるのはこのシステムだけである**（§8.3）。プロジェクト側が増やせるのは
-意味のメタデータだけで、これは体裁の拡張（テーマ）とも別機構である（§8.5）。
+**Only this system can extend the vocabulary** (§8.3). What a project can add is
+only semantic metadata, and that is a separate mechanism from presentation extensions (themes) as well (§8.5).
 
 ---
 
-## 1. 一次情報から既に確定している事実
+## 1. Facts already settled by primary sources
 
-以下は先行実装のコードとドキュメントに実在する記述であり、**本プロジェクトが決め直す対象ではない**。
-モデルはこれらと整合しなければならない。
+The following are statements that actually exist in the code and documentation of the predecessor implementations, and **are not subject to re-decision by this project**.
+The model must be consistent with them.
 
-| # | 事実 | 一次情報 |
+| # | Fact | Primary source |
 |---|---|---|
-| F1 | 文書順の正準表現は**ブロック配列の並び**。文書全体の順序は「`content/*.ts` をファイル名昇順に並べ、各ファイル内は配列順」で復元される | `exact-solution-of-2d-ising-model/structured-latex/README.md`（"Document order"）、`tools/content-modules.ts`（`listSourceFiles` が `sort()`） |
-| F2 | ブロックは 2 種。**見出し**（`level` 1..6・`title` 必須・本文を持たない）と**定理型**（`theorem`/`definition`/`claim`/`remark`/`note`/`overview`・`statement` 必須・`proof` 任意）。見出しに本文を書くこと、定理型に `level` を書くことは型で拒否される | `structured-latex/schema.ts`（`HeadingBlock` / `TheoremLikeBlock` の `never` フィールド） |
-| F3 | ノードは 7 種（`text`/`math`/`displayMath`/`paragraph`/`list`/`ref`/`todo`）。**数式は KaTeX 向けの LaTeX 文字列**として保持する | `structured-latex/schema.ts`、同 `README.md`（"Mathematical expressions are stored as LaTeX strings intended for KaTeX"） |
-| F4 | 相互参照のキーは**ラベル**であって、ファイルパスでもブロック id でもない。ラベルは文書全体で一意。`ref()` の宛先は生成されたラベルのユニオン型に縛られ、存在しないラベルは**コンパイル時**に落ちる | `structured-latex/schema.ts`（`RefNode.target: Label`）、`labels.generated.ts`、`tools/generate-index.ts` |
-| F5 | **ノートは文書本体ではない。** 最終成果物の生成は `content/` だけを読み、`notes/` を読まない。ブロックに `notes` フィールドは書けない | `structured-latex/schema.ts`（`notes?: never`）、`tools/build-latex.ts`（`loadNoteFiles` を呼ばない）、`tools/verify-no-notes-in-output.ts` |
-| F6 | **体裁の決定は生成器が全部持っている。** `documentclass`・パッケージ・フォント・定理環境名と見出し語・見出し level → `\part`/`\section` の対応・別行立て数式の縮小（`\fitdisplay`）・`ref` → `\cref`。正本側にはこれらの記述が一切ない | `structured-latex/tools/build-latex.ts` |
-| F7 | 生成は**検査つきで落ちる**: 未解決参照ゼロ、ラベル重複なし、フォントに無い文字ゼロ、版面外へ出た行ゼロ。1 件でもあれば生成を中止する | `structured-latex/tools/build-latex.ts` |
-| F8 | 同じ土台のスキーマが 2 プロジェクトで**複製**され、片方だけがブロックのメタデータを増やした（`habitat` / `realEscape` / `verification` / `lean`）。共有できるのはスキーマとツールだけで、生成物は各プロジェクトの `content/` に強く結びつく | `integrable-lattice/structured-latex/README.md`、同 `schema.ts` |
-| F9 | **ラベル → ブロックの解決ロジックが 2 度、独立に実装されている。** LaTeX 生成器の `labelOwner` と、Web ビューアの `buildLabelIndex` / `ref-resolver.ts`<br>→ **解消済み**（プレビューをシステムへ吸収した時点）。Web 側の解決は削除し、`domain-model/resolved/resolve.ts` の `resolveTolerantly` 1 つに一本化した。LaTeX 生成器を寄せるのは M3 で残っている | 当時: `structured-latex/tools/build-latex.ts`、`realtime-web-preview/domain-model/src/block.ts`、`realtime-web-preview/frontend/src/pages/document-view/ui/ref-resolver.ts`<br>現在: `structured-latex/domain-model/resolved/resolve.ts` |
-| F10 | 旧Webビューアのリアルタイム機構は `fs.watch` → SSE で `reload` を push → クライアントが**全文書を再取得**し、差分は送らなかった | 当時: `realtime-web-preview/docs/architecture.md` §5、`backend/src/entrypoint/handlers/events-handler.ts`、`frontend/src/pages/document-view/fetch/use-document.ts`（現在は git 履歴のみ） |
-| F11 | 旧Webビューアは「所有 entity を永続化しない」ため repository を持たず gateway だけで構成されていた | 当時: `realtime-web-preview/docs/architecture.md` §1, §5（現在は git 履歴のみ） |
+| F1 | The canonical representation of document order is **the order of the block array**. The order of the whole document is reconstructed as "sort `content/*.ts` by file name ascending, and within each file use array order" | `exact-solution-of-2d-ising-model/structured-latex/README.md` ("Document order"), `tools/content-modules.ts` (`listSourceFiles` calls `sort()`) |
+| F2 | There are two kinds of blocks: **headings** (`level` 1..6, `title` required, no body) and **theorem-like** blocks (`theorem`/`definition`/`claim`/`remark`/`note`/`overview`, `statement` required, `proof` optional). Writing a body in a heading, or writing `level` in a theorem-like block, is rejected by the types | `structured-latex/schema.ts` (the `never` fields of `HeadingBlock` / `TheoremLikeBlock`) |
+| F3 | There are seven kinds of nodes (`text`/`math`/`displayMath`/`paragraph`/`list`/`ref`/`todo`). **Math is held as a LaTeX string intended for KaTeX** | `structured-latex/schema.ts`, and its `README.md` ("Mathematical expressions are stored as LaTeX strings intended for KaTeX") |
+| F4 | The key for cross-references is the **label**, not a file path and not a block id. Labels are unique across the whole document. The target of `ref()` is constrained to a generated union type of labels, and a nonexistent label fails **at compile time** | `structured-latex/schema.ts` (`RefNode.target: Label`), `labels.generated.ts`, `tools/generate-index.ts` |
+| F5 | **Notes are not part of the document body.** Generation of the final artifact reads only `content/` and does not read `notes/`. A block cannot have a `notes` field | `structured-latex/schema.ts` (`notes?: never`), `tools/build-latex.ts` (does not call `loadNoteFiles`), `tools/verify-no-notes-in-output.ts` |
+| F6 | **The generator owns all presentation decisions.** `documentclass`, packages, fonts, theorem environment names and their heading words, the mapping from heading level → `\part`/`\section`, shrinking of display math (`\fitdisplay`), `ref` → `\cref`. The source of truth contains none of these | `structured-latex/tools/build-latex.ts` |
+| F7 | Generation **fails with checks**: zero unresolved references, no duplicate labels, zero characters missing from the font, zero lines overflowing the text block. If even one exists, generation is aborted | `structured-latex/tools/build-latex.ts` |
+| F8 | The same base schema was **copied** into two projects, and only one of them added block metadata (`habitat` / `realEscape` / `verification` / `lean`). Only the schema and tools can be shared; generated files are tightly bound to each project's `content/` | `integrable-lattice/structured-latex/README.md`, and its `schema.ts` |
+| F9 | **The label → block resolution logic was implemented twice, independently.** The LaTeX generator's `labelOwner`, and the web viewer's `buildLabelIndex` / `ref-resolver.ts`<br>→ **Resolved** (when the preview was absorbed into the system). The web-side resolution was deleted and unified into a single `resolveTolerantly` in `domain-model/resolved/resolve.ts`. Moving the LaTeX generator onto it remains for M3 | At the time: `structured-latex/tools/build-latex.ts`, `realtime-web-preview/domain-model/src/block.ts`, `realtime-web-preview/frontend/src/pages/document-view/ui/ref-resolver.ts`<br>Now: `structured-latex/domain-model/resolved/resolve.ts` |
+| F10 | The old web viewer's real-time mechanism was `fs.watch` → push `reload` over SSE → the client **refetches the whole document**; no diffs were sent | At the time: `realtime-web-preview/docs/architecture.md` §5, `backend/src/entrypoint/handlers/events-handler.ts`, `frontend/src/pages/document-view/fetch/use-document.ts` (now only in git history) |
+| F11 | Because the old web viewer "does not persist owned entities", it had no repository and consisted only of gateways | At the time: `realtime-web-preview/docs/architecture.md` §1, §5 (now only in git history) |
 
-F9 は本プロジェクトの存在理由そのものである。**同じ解決ロジックが出力形式の数だけ増える**のを止めることが、
-エントロピー最小化（[programming-philosophy.md](./programming-philosophy.md)）の具体的な適用先になる。
+F9 is the very reason this project exists. Stopping **the same resolution logic from multiplying with the number of output formats**
+is the concrete application of entropy minimization ([programming-philosophy.md](./programming-philosophy.md)).
 
-> **F9 の現況**（2026-08-15）: Web 側の重複は消えた。旧ビューア独自の解決を削除し、
-> `domain-model/resolved/resolve.ts` 1 つへ寄せた
-> （厳格な `resolve` と寛容な `resolveTolerantly` が同じ実装を通る）。
-> **残っているのは LaTeX 側**で、各プロジェクトの `structured-latex/tools/build-latex.ts` が
-> いまも自前の `labelOwner` を持つ。これを解決済み文書へ寄せるのは M3 の作業である。
+> **Current status of F9** (2026-08-15): The web-side duplication is gone. The old viewer's own resolution was deleted
+> and consolidated into a single `domain-model/resolved/resolve.ts`
+> (the strict `resolve` and the tolerant `resolveTolerantly` go through the same implementation).
+> **What remains is the LaTeX side**: each project's `structured-latex/tools/build-latex.ts`
+> still has its own `labelOwner`. Moving it onto the resolved document is M3 work.
 
-F8 は「スキーマをそのまま共有すると足りない」ことの一次証拠であり、
-**プロジェクト固有のメタデータをどう受け入れるか**をモデルが答えなければならないことを示している。
+F8 is primary evidence that "sharing the schema as is is not enough", and shows that
+the model must answer **how to accept project-specific metadata**.
 
 ---
 
-## 2. ユビキタス言語
+## 2. Ubiquitous language
 
-| 用語 | 意味 | 先行実装での対応 |
+| Term | Meaning | Counterpart in the predecessor implementations |
 |---|---|---|
-| **文書** Document | 1 本の論文・書籍。正本の単位であり、ラベル一意性・参照解決の効力範囲 | `structured-latex/` ディレクトリ 1 つ |
-| **セグメント** Segment | 文書順のキーを持つブロック列。**部分アップロードの単位** | `content/<ファイル名>.ts` の default export 1 本 |
-| **ブロック** Block | 見出し、または定理型（定義・主張・定理・注意・ノート・概要） | `ConvertedBlock` |
-| **ノード** Node | ブロック本文を構成する要素（地の文・数式・段落・箇条・参照・TODO） | `Node` |
-| **ラベル** Label | 相互参照の宛先となる安定識別子。文書全体で一意 | `labels` / `Label` |
-| **参照** Reference | あるブロックから別のブロックのラベルへの指示 | `RefNode` |
-| **参照用ノート** Note | 文書本体ではない補足。ラベルで本文に紐づく。**出版物には載らない** | `notes/*.ts` の `Note` |
-| **版** Revision | ある時点の文書全体の確定スナップショット。単調増加する番号を持つ | （先行実装に対応物なし。本プロジェクトで導入） |
-| **解決済み文書** ResolvedDocument | 採番・参照・ノート配置を解決し終えた、**出力形式に中立**な中間表現 | （F9 が 2 度書いたものを 1 つにしたもの） |
-| **出力ターゲット** RenderTarget | 純粋 LaTeX / PDF / Web / 書籍形式 | `build-latex.ts`、`build-html.ts` の出力 |
-| **テーマ** Theme | 解決済み文書を出力へ写すときの体裁の宣言。**利用者が差し替える** | `build-latex.ts` のプリアンブル等がハードコードしている部分 |
-| **成果物** Artifact | ある版・あるターゲット・あるテーマから生成された出力 | `build/document.tex`, `build/document.pdf` |
-| **購読** Subscription | 公開サイトを閲覧中のクライアント 1 接続 | SSE 接続 |
+| **Document** | One paper or book. The unit of the source of truth, and the scope in which label uniqueness and reference resolution apply | One `structured-latex/` directory |
+| **Segment** | A sequence of blocks with a document-order key. **The unit of partial upload** | One default export of `content/<file name>.ts` |
+| **Block** | A heading, or a theorem-like block (definition, claim, theorem, remark, note, overview) | `ConvertedBlock` |
+| **Node** | An element making up a block body (running text, math, paragraph, list, reference, TODO) | `Node` |
+| **Label** | A stable identifier that is the target of a cross-reference. Unique across the whole document | `labels` / `Label` |
+| **Reference** | A pointer from one block to the label of another block | `RefNode` |
+| **Note** (reference note) | A supplement that is not part of the document body. Attached to the body by label. **Does not appear in the published output** | `Note` in `notes/*.ts` |
+| **Revision** | A settled snapshot of the whole document at some point in time. Has a monotonically increasing number | (No counterpart in the predecessor implementations. Introduced by this project) |
+| **Resolved document** ResolvedDocument | An intermediate representation, **neutral to output format**, in which numbering, references, and note placement have been resolved | (The one thing that F9 had written twice, made into one) |
+| **Render target** RenderTarget | Pure LaTeX / PDF / Web / book format | The outputs of `build-latex.ts` and `build-html.ts` |
+| **Theme** | A declaration of presentation used when mapping a resolved document to output. **Swapped by the consumer** | The parts hard-coded by things like the preamble in `build-latex.ts` |
+| **Artifact** | Output generated from a given revision, target, and theme | `build/document.tex`, `build/document.pdf` |
+| **Subscription** | One client connection viewing the live site | An SSE connection |
 
 ---
 
-## 3. 全体像
+## 3. Overview
 
 ```mermaid
 flowchart LR
-  subgraph author["著者が書くもの"]
-    SEG["セグメント<br/>（ブロック列）"]
-    NOTE["参照用ノート"]
+  subgraph author["Written by the author"]
+    SEG["Segment<br/>(block sequence)"]
+    NOTE["Reference note"]
   end
-  subgraph user["利用者が書くもの"]
-    THEME["テーマ / レイアウト"]
+  subgraph user["Written by the consumer"]
+    THEME["Theme / layout"]
   end
 
-  SEG --> REV["版 Revision<br/>（文書全体の確定スナップショット）"]
+  SEG --> REV["Revision<br/>(settled snapshot of the whole document)"]
   NOTE --> REV
-  REV -->|解決<br/>採番・参照・ノート配置| RD["解決済み文書<br/>ResolvedDocument<br/>（出力形式に中立）"]
+  REV -->|resolution<br/>numbering, references, note placement| RD["Resolved document<br/>ResolvedDocument<br/>(neutral to output format)"]
   THEME --> EMIT
-  RD --> EMIT{{"出力器 emit"}}
-  EMIT --> TEX["純粋 LaTeX"]
+  RD --> EMIT{{"renderer emit"}}
+  EMIT --> TEX["Pure LaTeX"]
   EMIT --> PDF["PDF"]
-  EMIT --> WEB["インタラクティブ Web"]
-  EMIT --> BOOK["書籍形式"]
+  EMIT --> WEB["Interactive web"]
+  EMIT --> BOOK["Book format"]
 
-  WEB --> SITE["公開サイト<br/>（リアルタイム更新）"]
+  WEB --> SITE["Live site<br/>(real-time updates)"]
 ```
 
-要点は 2 つある。
+There are two key points.
 
-1. **解決は 1 回だけ行う。** 採番・参照解決・ノート配置は出力形式に依存しないので、
-   出力器ごとに書かない（F9 の反復を止める）。
-2. **テーマは解決済み文書から先にしか効かない。** テーマは正本にも版にも触れられない。
+1. **Resolution is done only once.** Numbering, reference resolution, and note placement do not depend on the output format,
+   so they are not written per renderer (this stops the repetition of F9).
+2. **A theme takes effect only from the resolved document onward.** A theme cannot touch the source of truth or a revision.
 
 ---
 
-## 4. 境界づけられた文脈（Bounded Context）
+## 4. Bounded contexts
 
-[architecture-overview.md](./architecture-overview.md) の分割基準は「関心領域が違うか」ではなく
-**ドメイン知識を相互に隔離しなければならないか**であり、判断できないうちは 1 Context にまとめる、である。
-これを当てて **2 Context** とする。
+The splitting criterion in [architecture-overview.md](./architecture-overview.md) is not "are the areas of concern different" but
+**must the domain knowledge be isolated from each other**, and while that cannot be decided, keep it in one context.
+Applying this, we have **two contexts**.
 
 ```mermaid
 flowchart TB
-  subgraph DOC["Context: document（正本と出力の生成）"]
-    D1["文書 / 版 / セグメント / ブロック / ノード / ラベル / ノート"]
-    D2["解決済み文書"]
-    D3["出力ターゲット / テーマ / 成果物"]
+  subgraph DOC["Context: document (source of truth and output generation)"]
+    D1["Document / Revision / Segment / Block / Node / Label / Note"]
+    D2["Resolved document"]
+    D3["Render target / Theme / Artifact"]
     D1 --> D2 --> D3
   end
-  subgraph SITE["Context: live-site（公開サイトの配信）"]
-    S1["公開サイト / 購読 / 閲覧者"]
-    S2["配信中の版番号 / セグメント断片"]
+  subgraph SITE["Context: live-site (serving the live site)"]
+    S1["Live site / Subscription / Viewer"]
+    S2["Revision number being served / segment fragments"]
   end
-  SITE -->|gateway（ACL）<br/>DocumentGateway| DOC
+  SITE -->|gateway (ACL)<br/>DocumentGateway| DOC
 ```
 
-### 4.1 なぜ `live-site` を分けるか
+### 4.1 Why `live-site` is separate
 
-- **相互隔離の要請が確定できる。** 正本側は「いま誰が見ているか」「何接続あるか」を知ってはならない。
-  知った時点で、配信の都合が正本のモデルへ漏れる。逆に配信側は、ブロックやノードの意味を知らなくても
-  仕事ができる（後述のとおり、配信するのは Web ターゲットの成果物断片と版番号だけである）。
-- **deployment 起因の分割にも該当する。** 公開サイトは Terraform で構築したクラウドでホスティングする
-  （[infrastructure.md](./infrastructure.md)、`README.md`）。純粋 LaTeX / PDF の生成はそれとは別の
-  ライフサイクルを持つ。物理境界がある以上、相手は外部 domain であり gateway を挟む
-  （[architecture-overview.md](./architecture-overview.md)）。
-- **ACL が退化しない。** 分割してもモデルの二重定義にならない。`live-site` が `document` から受け取るのは
-  `DocumentManifest`（版番号とセグメントの一覧・内容ハッシュ）と `RenderedFragment`（Web 成果物の断片）だけで、
-  `Block` / `Node` を再定義する必要がない。これが「無理に gateway を挟むと不要な ACL を生む」ケースに
-  当たらない根拠である。
+- **The requirement for mutual isolation can be established.** The source-of-truth side must not know "who is viewing right now" or "how many connections there are".
+  The moment it knows, the concerns of delivery leak into the model of the source of truth. Conversely, the delivery side can do its job
+  without knowing the meaning of blocks or nodes (as described below, all it delivers is fragments of the Web target's artifact and revision numbers).
+- **It also qualifies as a deployment-driven split.** The live site is hosted on a cloud built with Terraform
+  ([infrastructure.md](./infrastructure.md), `README.md`). Generating pure LaTeX / PDF has a separate
+  lifecycle. Since there is a physical boundary, the other side is an external domain and a gateway sits in between
+  ([architecture-overview.md](./architecture-overview.md)).
+- **The ACL does not degenerate.** Splitting does not lead to a double definition of the model. What `live-site` receives from `document` is only
+  `DocumentManifest` (the revision number and the list of segments with content hashes) and `RenderedFragment` (fragments of the Web artifact),
+  and there is no need to redefine `Block` / `Node`. This is the reason it does not fall under the case "forcing a gateway in creates an unnecessary ACL".
 
-### 4.2 なぜ「レンダリング」を別 Context にしないか
+### 4.2 Why "rendering" is not a separate context
 
-出力生成は `Block` / `Node` / `Label` という**正本と同一のユビキタス言語**を直接使い、依存は一方向で循環が無い。
-分割基準に照らせば「隔離すべきという要請が論理的に確定できない」側に当たるので、同じ Context に置く。
+Output generation directly uses **the same ubiquitous language as the source of truth** (`Block` / `Node` / `Label`), and the dependency is one-way with no cycle.
+Under the splitting criterion it falls on the side where "the requirement to isolate cannot be logically established", so it is placed in the same context.
 
-### 4.3 なぜ「テーマ／体裁」を別 Context にしないか
+### 4.3 Why "theme / presentation" is not a separate context
 
-テーマは利用者が書くもので、正本を書く著者とは別人でありうる。しかしテーマが必要とする隔離は
-**Context の分割ではなく依存方向の規則で足りる**。すなわち「テーマは解決済み文書より前段には触れない」
-という一方向の規則を型で表現できる（§7.3）。ACL を挟む理由が無いので、分割しない。
-これは「早すぎる分割を避ける」という同ドキュメントの指示にも一致する。
+A theme is written by the consumer, who may be a different person from the author writing the source of truth. However, the isolation a theme needs is
+**satisfied by a dependency-direction rule, not by splitting the context**. That is, the one-way rule "a theme does not touch anything upstream of the resolved document"
+can be expressed in types (§7.3). There is no reason to put an ACL in between, so we do not split.
+This also agrees with that document's instruction to "avoid premature splitting".
 
 ---
 
-## 5. Context `document` のモデル
+## 5. Model of the `document` context
 
-### 5.1 集約と同一性
+### 5.1 Aggregates and identity
 
-**集約ルートは文書 Document。** 集約の境界は「1 つの文書に属する全セグメント・全ブロック・全ノート・全版」である。
+**The aggregate root is the Document.** The aggregate boundary is "all segments, all blocks, all notes, and all revisions belonging to one document".
 
-根拠: 守るべき不変条件（後述 I1–I5）が**すべて文書全体にかかる**。ラベルの一意性も参照の解決可能性も、
-ブロック単体やセグメント単体では判定できない。不変条件の効力範囲が集約の境界である。
+Rationale: the invariants to be kept (I1–I5, below) **all apply to the whole document**. Neither label uniqueness nor resolvability of references
+can be decided for a single block or a single segment. The scope in which the invariants apply is the aggregate boundary.
 
-| 概念 | 種別 | 同一性 | 備考 |
+| Concept | Kind | Identity | Notes |
 |---|---|---|---|
-| Document | entity（集約ルート） | `documentId` | 論文 1 本。原文ロケールを持つが、題名は持たない |
-| DocumentLocale | entity | `(documentId, locale)` | 題名・公開版・翻訳元ロケールを持つ表層 |
-| Revision | entity | `(documentLocaleId, number)` | ロケールごとの確定スナップショット。番号は 1 始まりの単調増加 |
-| Translation | entity | `(sourceRevisionId, translatedRevisionId)` | 原文／翻訳版の対応。同一文書・構造一致は受け入れ時に検査 |
-| Segment | entity | `(revisionId, key)` | `key` が文書順のキー（F1 のファイル名に相当） |
-| Block | entity | `id`（文書全体で一意） | **独立したライフサイクルを持たない**（§9） |
-| Note | entity | `id`（ブロック id とも衝突しない） | 文書本体ではない |
-| Node | 値オブジェクト | なし | 同一性を持たない。丸ごと入れ替わる |
-| Label | 値オブジェクト | — | 文書内で一意という制約を持つ識別子 |
-| Title / Origin | 値オブジェクト | なし | `Origin` は先行実装の `sourcePath` / `sourceOrdinal` を一般化したもの |
-| ResolvedDocument | 投影（projected） | なし | 版と採番方針から**導出**される。永続化しない |
-| Theme | entity | `themeId` | 利用者が所有する |
-| Artifact | entity | `(revisionId, target, themeId)` | 生成物 |
+| Document | entity (aggregate root) | `documentId` | One paper. Has a source locale, but no title |
+| DocumentLocale | entity | `(documentId, locale)` | The surface that holds the title, the published revision, and the translated-from locale |
+| Revision | entity | `(documentLocaleId, number)` | A settled snapshot per locale. The number is monotonically increasing, starting at 1 |
+| Translation | entity | `(sourceRevisionId, translatedRevisionId)` | Correspondence between source and translated revisions. Same document and matching structure are checked on acceptance |
+| Segment | entity | `(revisionId, key)` | `key` is the document-order key (corresponds to the file name in F1) |
+| Block | entity | `id` (unique across the whole document) | **Has no independent lifecycle** (§9) |
+| Note | entity | `id` (does not collide with block ids either) | Not part of the document body |
+| Node | value object | none | Has no identity. Replaced wholesale |
+| Label | value object | — | An identifier constrained to be unique within the document |
+| Title / Origin | value object | none | `Origin` generalizes the predecessor implementations' `sourcePath` / `sourceOrdinal` |
+| ResolvedDocument | projection (projected) | none | **Derived** from a revision and a numbering policy. Not persisted |
+| Theme | entity | `themeId` | Owned by the consumer |
+| Artifact | entity | `(revisionId, target, themeId)` | Generated files |
 
 ```mermaid
 erDiagram
-  Document ||--o{ DocumentLocale : "ロケール別表層を持つ"
-  DocumentLocale ||--o{ Revision : "版を持つ"
-  Revision ||--o{ Translation : "翻訳元または翻訳先になる"
-  Revision ||--o{ Segment : "セグメントを持つ"
-  Segment ||--o{ Block : "ブロック列を持つ"
-  Segment ||--o{ Note : "ノート列を持つ"
-  Block ||--o{ Label : "ラベルを宣言する"
-  Block ||--o{ Reference : "参照を含む"
-  Reference }o--|| Label : "ラベルを指す"
-  Note }o--|| Label : "targets でラベルに紐づく"
-  Revision ||--o{ Artifact : "成果物を生む"
-  Theme ||--o{ Artifact : "体裁を与える"
-  User ||--o{ Document : "所有する"
-  User ||--o{ Theme : "所有する"
+  Document ||--o{ DocumentLocale : "has per-locale surfaces"
+  DocumentLocale ||--o{ Revision : "has revisions"
+  Revision ||--o{ Translation : "is the source or target of a translation"
+  Revision ||--o{ Segment : "has segments"
+  Segment ||--o{ Block : "has a block sequence"
+  Segment ||--o{ Note : "has a note sequence"
+  Block ||--o{ Label : "declares labels"
+  Block ||--o{ Reference : "contains references"
+  Reference }o--|| Label : "points to a label"
+  Note }o--|| Label : "attached to labels via targets"
+  Revision ||--o{ Artifact : "produces artifacts"
+  Theme ||--o{ Artifact : "gives presentation"
+  User ||--o{ Document : "owns"
+  User ||--o{ Theme : "owns"
 ```
 
-> この図は**概念どうしの関係**を示すものであって、SSOT の Entity Definition（ER entity の集合）
-> そのものではない。どれを ER entity にし、どれを値として持つかは §5.7 で決める。
+> This diagram shows **the relationships between concepts**; it is not the SSOT Entity Definition (the set of ER entities)
+> itself. Which become ER entities and which are held as values is decided in §5.7.
 
-### 5.2 不変条件
+### 5.2 Invariants
 
-| # | 不変条件 | 効力範囲 | 一次情報 |
+| # | Invariant | Scope | Primary source |
 |---|---|---|---|
-| I1 | ブロック id・ノート id・ラベルは**文書全体で一意**。ノート id はブロック id とも衝突しない | 文書（版） | `structured-latex/document.generated.ts` の `_UniqueBlockIds` / `_UniqueLabels` / `_NoIdCollision` |
-| I2 | すべての参照（`ref` の宛先、ノートの `targets`）が実在するラベルへ解決する | 文書（版） | `schema.ts`（`RefNode.target: Label`）、`build-latex.ts`（未解決が 1 件でもあれば生成を中止） |
-| I3 | 文書は空でない | 文書（版） | `document.generated.ts` の `_ContentIsNotEmpty`、`generate-index.ts`（ラベル 0 件でエラー） |
-| I4 | 見出しは本文を持たず、定理型は `level` を持たない。タイトルは `text` か `tex` の少なくとも一方を持つ | ブロック | `schema.ts` |
-| I5 | ノートは出版成果物へ混入しない | 成果物 | `build-latex.ts` が `notes/` を読まない、`verify-no-notes-in-output.ts` |
+| I1 | Block ids, note ids, and labels are **unique across the whole document**. Note ids do not collide with block ids either | Document (revision) | `_UniqueBlockIds` / `_UniqueLabels` / `_NoIdCollision` in `structured-latex/document.generated.ts` |
+| I2 | Every reference (the target of a `ref`, a note's `targets`) resolves to an existing label | Document (revision) | `schema.ts` (`RefNode.target: Label`), `build-latex.ts` (aborts generation if even one is unresolved) |
+| I3 | The document is not empty | Document (revision) | `_ContentIsNotEmpty` in `document.generated.ts`, `generate-index.ts` (errors on zero labels) |
+| I4 | A heading has no body, and a theorem-like block has no `level`. A title has at least one of `text` or `tex` | Block | `schema.ts` |
+| I5 | Notes do not leak into the published artifact | Artifact | `build-latex.ts` does not read `notes/`, `verify-no-notes-in-output.ts` |
 
-I1–I3 が**文書全体にかかる**ことが、§9 の更新単位の結論を規定する。
+The fact that I1–I3 **apply to the whole document** determines the conclusion about the unit of update in §9.
 
-### 5.3 ブロックとノードの判定基準
+### 5.3 Criteria for blocks and nodes
 
-「ブロック」「ノード」を語感で分けない。先行実装で**ブロックだけが持ち、ノードが持たないもの**を
-並べると、境界は次の 5 点に集約される。
+"Block" and "node" are not distinguished by how the words feel. Listing **what only blocks have and nodes do not**
+in the predecessor implementations, the boundary comes down to the following five points.
 
-| | ブロック | ノード |
+| | Block | Node |
 |---|---|---|
-| 文書順の中に位置を占めるか | **占める**（配列の並びが文書順の正本。F1） | 占めない（ブロックの内側） |
-| 同一性を持つか | **持つ**（`id`。アンカーになる） | 持たない（丸ごと入れ替わる値） |
-| 相互参照の**宛先**になれるか | **なれる**（`labels` を宣言する） | なれない |
-| 番号が振られるか | **振られる**（「定理 2.7」） | 振られない |
-| ノートの紐づけ先になるか | **なる**（`targets` が指すのはブロックのラベル） | ならない |
+| Does it occupy a position in document order? | **Yes** (the order of the array is the source of truth for document order; F1) | No (it is inside a block) |
+| Does it have identity? | **Yes** (`id`; becomes an anchor) | No (a value replaced wholesale) |
+| Can it be the **target** of a cross-reference? | **Yes** (declares `labels`) | No |
+| Is it numbered? | **Yes** ("Theorem 2.7") | No |
+| Can a note be attached to it? | **Yes** (`targets` points to a block's labels) | No |
 
-すなわち **ブロック＝文書の中で名前を持ち、指され、数えられる最小の単位**、
-**ノード＝その内側の、同一性を持たない中身**である。
+That is, **a block = the smallest unit in the document that has a name, is pointed to, and is counted**,
+and **a node = the content inside it, which has no identity**.
 
-新しい語彙を足すときは、この表に当てて配置を決める。判定は 1 問で済む:
+When adding new vocabulary, decide its placement against this table. The decision takes one question:
 
-> **それは本文から「〜を見よ」と指され、番号を持つか。**
-> 持つならブロック、持たないならノード。
+> **Is it pointed to from the body as "see ...", and does it have a number?**
+> If so, it is a block; if not, a node.
 
-適用例（図表）: キャプションと番号を持ち「図 3 参照」と指される図は**ブロック**。
-参照も番号も持たない挿絵は**ノード**でよい。実際に採用した結論は §7.5。
+Example application (figures): a figure that has a caption and a number and is pointed to as "see Figure 3" is a **block**.
+An illustration with neither references nor a number can be a **node**. The conclusion actually adopted is in §7.5.
 
-### 5.3.1 構造化テキストの型（コア）
+### 5.3.1 Types of structured text (core)
 
-**実装は `domain-model/structured-text/` にある。以下は要約であり、正本はコードである。**
+**The implementation is in `domain-model/structured-text/`. The following is a summary; the code is the source of truth.**
 
-先行 2 実装に共通する部分をコアとし、分岐した部分（`habitat` 等）は
-**メタデータの拡張スロット**として型パラメータ `M` で受ける。複製（F8）ではなくパラメータ化で解く。
-`L` は「その文書に実在するラベル」のユニオン型（生成物）で具体化される。
+The part common to the two predecessor implementations is the core, and the parts that diverged (`habitat` etc.) are
+accepted through the type parameter `M` as **a metadata extension slot**. This is solved by parameterization, not by copying (F8).
+`L` is instantiated with the union type of "labels that actually exist in that document" (a generated file).
 
 ```typescript
-// domain-model/structured-text/node.ts — 語彙は閉じている（増やせるのはこのシステムだけ）
+// domain-model/structured-text/node.ts — the vocabulary is closed (only this system can extend it)
 type TextNode        = { type: 'text'; value: string }
-type MathNode        = { type: 'math'; tex: string }        // LaTeX ∩ KaTeX の部分集合（§7.3）
+type MathNode        = { type: 'math'; tex: string }        // the subset LaTeX ∩ KaTeX (§7.3)
 type DisplayMathNode = { type: 'displayMath'; tex: string }
-type TodoNode        = { type: 'todo'; value: string }       // 未完であるという事実（意味）
+type TodoNode        = { type: 'todo'; value: string }       // the fact that something is unfinished (semantics)
 type ImageNode       = { type: 'image'; assetKey: string; alt: string }
 type RefNode<L>      = { type: 'ref'; target: L; label?: string }
 type ParagraphNode<L>= { type: 'paragraph'; children: readonly Node<L>[] }
 type ListNode<L>     = { type: 'list'; items: readonly (readonly Node<L>[])[] }
-type DiagramNode     = {                                       // 箱・枠・矢印の図式（§7.5）
+type DiagramNode     = {                                       // a diagram of boxes, groups, and edges (§7.5)
   type: 'diagram'
   groups: readonly { id: string; title: readonly (TextNode | MathNode)[] }[]
   boxes:  readonly { id: string; title: readonly (TextNode | MathNode)[]; group?: string; column: number; row: number }[]
@@ -304,24 +303,24 @@ type DiagramNode     = {                                       // 箱・枠・�
 // domain-model/structured-text/block.ts
 type HeadingLevel    = 1 | 2 | 3 | 4 | 5 | 6
 type TheoremLikeKind = 'theorem' | 'definition' | 'claim' | 'remark' | 'note' | 'overview'
-// overview（概要）: 文書や章のゴールと組み立てを示す案内。主張も定義もせず、論証を補う注意とも役割が違う
+// overview: a guide showing the goal and structure of a document or chapter. It neither claims nor defines, and its role also differs from a remark that supplements an argument
 type BlockKind       = TheoremLikeKind | 'heading' | 'figure'
 
-/** text か tex の少なくとも一方が必須（I4 を型で表す）。空の {} はコンパイル時に落ちる。 */
+/** At least one of text or tex is required (I4 expressed in types). An empty {} fails at compile time. */
 type TitleContent = { text: string; tex?: string } | { text?: string; tex: string }
 
-/** 由来。先行実装の sourcePath / sourceOrdinal を一般化したもの。**任意**（下記の注記）。 */
+/** Origin. Generalizes the predecessor implementations' sourcePath / sourceOrdinal. **Optional** (see the note below). */
 type Origin = { path: string; ordinal: number }
 
-/** 主張の身分。宣言が無ければ subTheorem（既定はサブ定理。下記の注記）。 */
+/** The standing of a claim. Without a declaration it is subTheorem (the default is sub-theorem; see the note below). */
 type TheoremStanding = 'mainTheorem' | 'subTheorem'
 
-// 定理型は「身分を宣言できる主張型」と「宣言できないそれ以外」の共用体である。
+// A theorem-like block is the union of "claim types that can declare a standing" and "the others, which cannot".
 type TheoremLikeCommon<L, M> = { id; labels: readonly L[]; origin?: Origin } & M & {
   title?: TitleContent | null
   statement: readonly Node<L>[]
   proof?: readonly Node<L>[]
-  level?: never; content?: never; caption?: never; notes?: never   // 他種別のフィールドは書けない
+  level?: never; content?: never; caption?: never; notes?: never   // fields of other kinds cannot be written
 }
 
 type StandingBearingBlock<L, M> = TheoremLikeCommon<L, M> & {
@@ -331,7 +330,7 @@ type StandingBearingBlock<L, M> = TheoremLikeCommon<L, M> & {
 
 type UnrankedTheoremLikeBlock<L, M> = TheoremLikeCommon<L, M> & {
   kind: 'definition' | 'remark' | 'note' | 'overview'
-  standing?: never                    // 定義・注意・ノート・概要は到達点にも道具にもならない
+  standing?: never                    // definitions, remarks, notes, and overviews are neither destinations nor tools
 }
 
 type TheoremLikeBlock<L, M> = StandingBearingBlock<L, M> | UnrankedTheoremLikeBlock<L, M>
@@ -345,77 +344,77 @@ type HeadingBlock<L> = { id; labels: readonly L[]; origin?: Origin } & {
 
 type FigureBlock<L> = { id; labels: readonly L[]; origin?: Origin } & {
   kind: 'figure'
-  content: readonly Node<L>[]        // 画像ノードのほか、数式や箇条で図式を書いてもよい
-  caption?: readonly Node<L>[]       // キャプションは**ノード列**（ノートではない。§7.5）
+  content: readonly Node<L>[]        // besides image nodes, a diagram may be written with math or lists
+  caption?: readonly Node<L>[]       // the caption is a **node sequence** (not a note; §7.5)
   statement?: never; proof?: never; level?: never; notes?: never
 }
 
 type Note<L> = {
   id: string
-  targets: readonly [L, ...L[]]      // 1 件以上（空タプルはコンパイル時に落ちる）
+  targets: readonly [L, ...L[]]      // one or more (an empty tuple fails at compile time)
   title?: TitleContent | null
   origin?: Origin
   body: readonly Node<L>[]
 }
 ```
 
-**メタデータの拡張が定理型ブロックにだけ効く**のは、`integrable-lattice` が
-「`habitat` は本文ブロックでは必須。見出しには書けない」と定めていることに合わせている。
-図表にも効かせていないのは、必要とする実例がまだ 1 件も無いためである
-（必要になれば `FigureBlock` にも `& M` を足せる。追加は加算で済む）。
+**The metadata extension applies only to theorem-like blocks** to match what `integrable-lattice`
+specifies: "`habitat` is required on body blocks. It cannot be written on headings".
+It does not apply to figures either because there is not yet a single real case that needs it
+(if it becomes necessary, `& M` can be added to `FigureBlock` too; the addition is purely additive).
 
-**身分（`standing`）は意味であって体裁ではない。** §7.2 の判定を当てると、これを落とした文書は
-「その章で何を示したのか」を主張しなくなる（見出しの階層を落とすのと同じ種類の損失であり、
-折りたたみ・強調といった見せ方の設定とは別物である）。したがってテーマ（§8.4）ではなく
-入力言語のフィールドとして持ち、解決済み文書（§5.5）まで運ぶ。プロジェクト固有メタデータ `M`
-でもない——どの文書にも「その章の到達点はどれか」は存在するからである。
+**Standing (`standing`) is semantics, not presentation.** Applying the criterion of §7.2, a document that drops it
+no longer claims "what was shown in that chapter" (this is the same kind of loss as dropping the heading hierarchy,
+and is different from presentation settings such as folding or emphasis). It is therefore held not in the theme (§8.4) but
+as a field of the input language, and carried all the way to the resolved document (§5.5). Nor is it project-specific metadata `M`,
+because every document has "which is the destination of that chapter".
 
-**宣言が無いときの既定はサブ定理**（`DEFAULT_THEOREM_STANDING`）である。全主張へ宣言を必須に
-すると、400 件規模の文書では分類の判断が一度に大量に発生し、判断の質を保てない。
-**印を付けたものだけが主定理**という形にすれば、付け忘れは「主定理でない」側へ倒れる。
+**The default when nothing is declared is sub-theorem** (`DEFAULT_THEOREM_STANDING`). Making a declaration mandatory for every claim
+would, in a document of around 400 claims, produce a large number of classification decisions at once, and their quality could not be maintained.
+With the form **only what is marked is a main theorem**, forgetting to mark falls on the "not a main theorem" side.
 
-### 節・要素グループ・主要要素
+### Sections, element groups, and primary elements
 
-平坦なブロック列だけでは、見出しの親子、ブロックの節所属、補助要素がどの中心要素を支えるかを
-文書順から推測するしかない。また `standing` は主張自身の絶対的属性なので、ある補題が下位論証の
-中心でありながら上位論証には従属する、という相対的な主従を表せない。定義を主要要素にすることも
-できない。
+With only a flat block sequence, the parent-child relation of headings, which section a block belongs to, and which central element a supporting element supports
+can only be guessed from document order. Also, since `standing` is an absolute attribute of the claim itself, it cannot express a relative
+primary/subordinate relation such as a lemma being central to a lower-level argument while subordinate to a higher-level one. Nor can a definition
+be made a primary element.
 
-著者入力には `DocumentStructure → Section → ElementGroup` の木を置く。
+Author input places a tree `DocumentStructure → Section → ElementGroup`.
 
-- `Section.children` が節の入れ子と文書順を同時に表す。
-- `ElementGroup.focus` は定理・主張・定義のいずれか一つである。
-- 節への所属 `primary` / `supporting` が、その節に対する相対的な身分を表す。
-- グループ内の `prerequisiteDefinition` / `supportingClaim` / `subgroup` / `explanation` / `figure`
-  が、中心に対する役割を表す。
-- 主定理・主な主張・主な定義は「`primary` グループの `focus`」から導出し、別々の真実を持たない。
+- `Section.children` expresses both the nesting of sections and document order at the same time.
+- `ElementGroup.focus` is exactly one of a theorem, a claim, or a definition.
+- Membership in a section, `primary` / `supporting`, expresses the relative standing with respect to that section.
+- Within a group, `prerequisiteDefinition` / `supportingClaim` / `subgroup` / `explanation` / `figure`
+  express the role relative to the focus.
+- Main theorems, main claims, and main definitions are derived from "the `focus` of a `primary` group", and do not hold separate truths.
 
-保存・部分アップロードの単位は既存どおりセグメントのブロック列とする。
-`compileDocumentStructure` が木を平坦なブロック列へ正規化すると同時に、節・グループ所属の索引を返す。
-したがって更新契約を壊さず、出力器が所属を再推論する必要もない。既存文書の `heading.level` と
-`standing` は移行中の互換入力として維持する。
+The unit of storage and partial upload remains, as before, the block sequence of a segment.
+`compileDocumentStructure` normalizes the tree into a flat block sequence and at the same time returns an index of section and group membership.
+This does not break the update contract, and renderers do not need to re-infer membership. The existing documents' `heading.level` and
+`standing` are kept as compatible input during the migration.
 
-大規模文書の著者入力は章ごとに `defineSection` してから章配列として公開する。生成器はこの構造exportを
-直接読み、実行時の `compileDocumentStructure` と型レベルの `BlocksOfSections` で同じ文書順へ平坦化する。
-章ごとに文脈型を確定するため、文書全体を単一リテラルとして構造比較する必要がない。
+Author input for large documents calls `defineSection` per chapter and then exports them as an array of chapters. The generator reads this structure export
+directly, and flattens it into the same document order with `compileDocumentStructure` at runtime and `BlocksOfSections` at the type level.
+Because the context type is fixed per chapter, there is no need to structurally compare the whole document as a single literal.
 
-**由来（`origin`）を任意にしたのは M2 での変更である。** 先行 2 実装では必須だが、
-これは Typst 原本からの移行という一時的な事情に由来するものであって、入力言語の契約ではない
-（原本を持たない文書でも正本は成立する）。
+**Making origin (`origin`) optional was a change made in M2.** The two predecessor implementations require it, but
+this stems from a temporary circumstance, migration from a Typst original, and is not part of the input language's contract
+(the source of truth holds even for a document with no original).
 
-### 5.3.2 ローカライズ
+### 5.3.2 Localization
 
-**ローカライズは文書の表層を分けるためのドメイン概念であり、出力器のオプションではない。**
-文書 ID・原文ロケール・ロケール別版の対応は集約内で管理する。原文ロケールの構造を唯一の
-SSOT とし、翻訳は同一文書に属する別の表層である。翻訳を別文書として複製すると、ラベルと
-参照の同一性が分裂し、原文と訳文の対応を検査できなくなるため採らない。
+**Localization is a domain concept for separating the surfaces of a document, not a renderer option.**
+The document ID, the source locale, and the correspondence between per-locale revisions are managed inside the aggregate. The structure of the source locale is the only
+SSOT, and a translation is another surface belonging to the same document. Copying a translation as a separate document would split the identity of labels and
+references and make it impossible to check the correspondence between the source text and the translation, so we do not do that.
 
 ```typescript
 type LocalizedRevision<L, M> = {
   locale: Locale
-  /** 原文は null、翻訳は直近の翻訳元ロケール。 */
+  /** null for the source text; for a translation, the immediate translated-from locale. */
   translatedFrom: Locale | null
-  /** 翻訳元 locale の対応する版番号。原文は null。 */
+  /** The corresponding revision number in the translated-from locale. null for the source text. */
   translatedFromRevision: RevisionNumber | null
   revision: RevisionSnapshot<L, M>
 }
@@ -427,92 +426,92 @@ type LocalizedRevisionSnapshot<L, M> = {
 }
 ```
 
-ロケールは BCP 47 形式かつ**正準表記**（例: `ja`、`en-US`）であることを実行時に検査する。
-BCP 47 は大小文字を区別しないため、`JA` や `en-us` を別ロケールとして保持せず拒否する。型だけでは
-外部 JSON の文字列の正当性を保証できない。
-`availableLocales` は宣言予定の言語ではなく、原文との対応・構造検査・通常の文書解決をすべて
-通過して実際に選択可能なロケールだけから導出する。
+Locales are checked at runtime to be in BCP 47 form and in **canonical notation** (e.g. `ja`, `en-US`).
+Since BCP 47 is case-insensitive, `JA` and `en-us` are rejected rather than held as separate locales. Types alone
+cannot guarantee the validity of strings in external JSON.
+`availableLocales` is not the languages planned to be declared; it is derived only from locales that have passed correspondence with the source text, the structural check, and normal document resolution,
+and are actually selectable.
 
-| 区分 | 内容 |
+| Category | Contents |
 |---|---|
-| 言語中立 | 文書 ID、セグメント key と順序、ブロック／ノート ID、ラベル、ブロック種別・見出し level、参照先、数式ノードの `tex`、引用キー、画像資産 key、ノート targets、意味メタデータ |
-| ロケール固有 | 文書・ブロック・ノートの題名、`text` / `todo` の文言、参照表示上書き、引用箇所、画像代替文 |
+| Language-neutral | Document ID, segment keys and order, block / note IDs, labels, block kinds and heading levels, reference targets, the `tex` of math nodes, citation keys, image asset keys, note targets, semantic metadata |
+| Locale-specific | Titles of documents, blocks, and notes; the wording of `text` / `todo`; reference display overrides; cited passages; image alt text |
 
-題名の `TitleContent` は表層としてロケール固有にする。`tex` には人間語の組版も含められ、
-文字列だけから「数式部分」を分離する規則を正しく定義できないためである。数式として共有する
-ことを要求する値は、語彙上その意味が明示された `math` / `displayMath` ノードの `tex` に限る。
+A title's `TitleContent` is made locale-specific as a surface. This is because `tex` can include typesetting of human language,
+and a rule that separates the "math part" from the string alone cannot be correctly defined. Values required to be shared as math
+are limited to the `tex` of `math` / `displayMath` nodes, whose meaning is made explicit in the vocabulary.
 
-原文と翻訳では、非テキストノードの位置・ネスト・値を比較する。純粋な地の文だけからなる
-段落・箇条は自然な語順変更を許すが、数式・参照・引用・画像を含む箇所は、同じブロック内の
-同じ構造位置で一致しなければならない。これにより、翻訳による文章の書き換えを許しながら、
-数式・参照・画像の取り違えを構造ドリフトとして検出する。
+Between the source text and a translation, the position, nesting, and value of non-text nodes are compared. Paragraphs and lists consisting purely of running text
+allow natural reordering of words, but places containing math, references, citations, or images must match at the
+same structural position within the same block. This allows the translation to rewrite the prose while detecting
+mix-ups of math, references, and images as structural drift.
 
-追加する不変条件は次のとおりである。
+The invariants added are as follows.
 
-| # | 不変条件 | 検査場所 |
+| # | Invariant | Where checked |
 |---|---|---|
-| I6 | 原文ロケールはちょうど 1 件存在し、`translatedFrom = translatedFromRevision = null` である。翻訳元の連鎖は原文へ到達し循環しない | ローカライゼーション検査 |
-| I7 | ロケールは文書内で一意で、要求ロケールは利用可能ロケールに存在する | ローカライゼーション検査／API 境界 |
-| I8 | 翻訳は原文と同じセグメント・ブロック・ラベル・共有ノード構造を持つ | ローカライゼーション検査 |
-| I9 | 解決済み文書は選択ロケール・原文ロケール・利用可能ロケール・翻訳元と対応する翻訳元版番号を明示する | `ResolvedDocument` と API 契約 |
+| I6 | There is exactly one source locale, and `translatedFrom = translatedFromRevision = null` for it. The chain of translated-from locales reaches the source text and has no cycle | Localization check |
+| I7 | Locales are unique within the document, and the requested locale exists among the available locales | Localization check / API boundary |
+| I8 | A translation has the same segment, block, label, and shared node structure as the source text | Localization check |
+| I9 | The resolved document states explicitly the selected locale, the source locale, the available locales, the translated-from locale, and the corresponding translated-from revision number | `ResolvedDocument` and the API contract |
 
-既存の単一ロケール `RevisionSnapshot` は互換のため維持する。`asSingleLocaleRevision(snapshot,
-'ja')` がこれを原文ロケールだけを持つ `LocalizedRevisionSnapshot` へ適応するため、既存の
-日本語 `content/` / `notes/` は変更しない。
+The existing single-locale `RevisionSnapshot` is kept for compatibility. `asSingleLocaleRevision(snapshot,
+'ja')` adapts it into a `LocalizedRevisionSnapshot` that has only the source locale, so the existing
+Japanese `content/` / `notes/` are not changed.
 
-#### 意図した差の宣言（`LocalizationAllowance`）
+#### Declaring intended divergences (`LocalizationAllowance`)
 
-I8 は既定であって、免除の無い絶対条件ではない。実在の翻訳（投稿稿）は、原文に無い節を足す・
-リポジトリ内部の名前を落とす・数式中の `\text{}` の中身を訳す、といった**意図した差**を持つ。
-これを検査の緩和で通すと、意図しない訳し落としまで一緒に通る。
+I8 is a default, not an absolute condition without exemptions. Real translations (submitted manuscripts) have **intended divergences**
+such as adding sections not in the source text, dropping repository-internal names, or translating the contents of `\text{}` in math.
+Letting these through by relaxing the check would let unintended omissions in translation through along with them.
 
-したがって差は **1 件ずつ** `LocalizationAllowance.explain` へ渡し、**説明できなかったものだけ**を
-違反として残す。免除の単位は「ブロック」ではなく「差分 1 つ」である（ブロック単位の免除は、
-利用側で実際に数式ノード 11 個の脱落を隠した事故を起こしている）。
+Therefore divergences are passed **one at a time** to `LocalizationAllowance.explain`, and **only those that could not be explained**
+remain as violations. The unit of exemption is not "a block" but "one diff" (block-level exemption
+actually caused an incident on the consumer side that hid the loss of 11 math nodes).
 
-| # | 不変条件 | 検査場所 |
+| # | Invariant | Where checked |
 |---|---|---|
-| I8a | 翻訳にしか無いセグメント・ブロックは、allowance が**空でない理由**を与えたものだけ許す。セグメントを認めても、その中のブロックは 1 件ずつ理由を要求する | ローカライゼーション検査 |
-| I8b | 原文にあるセグメント・ブロックが翻訳に無いこと（喪失）は allowance へ渡さない。宣言で正当化できない | ローカライゼーション検査 |
-| I8c | 対応の取れるセグメント・ブロックの相対順は原文と一致する。同一 locale 内の key / id は一意 | ローカライゼーション検査 |
-| I8d | `localeSpecificMetaKeys` に挙げた意味メタデータは値を比較しないが、**宣言の有無は一致**しなければならない | ローカライゼーション検査 |
+| I8a | Segments and blocks that exist only in the translation are allowed only if the allowance gives a **non-empty reason**. Even if a segment is accepted, a reason is required for each block in it, one at a time | Localization check |
+| I8b | A segment or block present in the source text being absent from the translation (loss) is not passed to the allowance. It cannot be justified by a declaration | Localization check |
+| I8c | The relative order of segments and blocks that can be matched is the same as in the source text. Keys / ids are unique within the same locale | Localization check |
+| I8d | Semantic metadata listed in `localeSpecificMetaKeys` is not compared by value, but **whether it is declared must match** | Localization check |
 
-allowance を宣言しない locale は、一切の差を許さない（従来どおりの I8）。
+A locale that declares no allowance permits no divergence at all (I8 as before).
 
-### 5.4 プロジェクト固有拡張の受け口
+### 5.4 Extension points for project-specific data
 
-F8 が示すのは「スキーマそのものは共有できるが、生成物（ラベルのユニオン型・文書集約モジュール）は
-各プロジェクトの `content/` に結びつく」ということである。したがってこのシステムが提供するのは
-**スキーマのファクトリと生成器**であって、スキーマの実体ではない。
+What F8 shows is that "the schema itself can be shared, but the generated files (the union type of labels, the document aggregation module) are
+tied to each project's `content/`". Therefore what this system provides is
+**a schema factory and generators**, not the schema instance itself.
 
 ```typescript
 // domain-model/structured-text/schema-factory.ts
 const { defineBlocks, defineNotes, ref } = createStructuredTextSchema<Label, Meta>()
 ```
 
-- **`defineBlocks` はセグメント 1 つを作る関数である。** 先行実装の「1 ファイル 1 配列」に一致する。
-- 引数を `T & readonly Block<L, M>[] & …` という**交差**にしてあるのは、`const` 型引数だけだと
-  余剰プロパティ検査（`proof` を `proofs` と打ち間違える等）が効かなくなるため（実測。§type-coverage）。
-- ラベルのユニオン型 `L` と、ファイル跨ぎの一意性を主張する集約モジュールは
-  `codegen/structured-text-index/` が**生成する**。生成物はプロジェクト側に置く。
-- **`defineBlocks` は実行時検証をしない（M2 での変更）。** 先行実装は定義時に throw していたが、
-  それだと検証の入口が「定義時」と「受け入れ時」の 2 つに割れる。実行時検証は
-  `createRuntimeSchema` の 1 か所に集約し、Result で返す（throw しない）。
+- **`defineBlocks` is a function that creates one segment.** This matches the predecessor implementations' "one array per file".
+- The argument is an **intersection** `T & readonly Block<L, M>[] & …` because with only a `const` type argument,
+  excess property checks (such as mistyping `proof` as `proofs`) stop working (measured; §type-coverage).
+- The union type of labels `L`, and the aggregation module that asserts uniqueness across files, are
+  **generated** by `codegen/structured-text-index/`. The generated files are placed on the project side.
+- **`defineBlocks` does no runtime validation (a change in M2).** The predecessor implementations threw at definition time, but
+  that splits the entry point of validation into two: "definition time" and "acceptance time". Runtime validation is
+  consolidated in one place, `createRuntimeSchema`, and returns a Result (does not throw).
 
-### 5.5 解決済み文書（ResolvedDocument）
+### 5.5 Resolved document (ResolvedDocument)
 
-F9 が二重実装していたものを 1 か所へ集約する。**出力形式に中立**であり、
-ここまでで採番・参照解決・ノート配置・文書順の確定がすべて終わる。
-実装は `domain-model/resolved/`。
+What F9 implemented twice is consolidated into one place. It is **neutral to output format**, and
+by this point numbering, reference resolution, note placement, and fixing of document order are all complete.
+The implementation is `domain-model/resolved/`.
 
 ```typescript
-type BlockNumber = { path: readonly number[]; display: string }   // 例: { path:[2,7], display:'2.7' }
+type BlockNumber = { path: readonly number[]; display: string }   // e.g. { path:[2,7], display:'2.7' }
 
 type ResolvedRef = {
   type: 'ref'
   targetBlockId: string
   targetKind: BlockKind
-  targetNumber: BlockNumber | null    // 番号を振らない見出しを指すと null
+  targetNumber: BlockNumber | null    // null when pointing to a heading that is not numbered
   targetTitle: TitleContent | null
   anchor: string
   overrideText: string | null
@@ -521,9 +520,9 @@ type ResolvedRef = {
 type ResolvedDocument = {
   documentId: string
   revision: RevisionNumber
-  blocks: readonly ResolvedBlock[]                                  // 文書順（F1 をここで確定）
-  notesByBlockId: Readonly<Record<string, readonly ResolvedNote[]>>  // 出版では常に空（I5）
-  outline: readonly OutlineEntry[]                                   // 目次
+  blocks: readonly ResolvedBlock[]                                  // document order (F1 is fixed here)
+  notesByBlockId: Readonly<Record<string, readonly ResolvedNote[]>>  // always empty for publication (I5)
+  outline: readonly OutlineEntry[]                                   // table of contents
 }
 
 const resolve: <L, M>(
@@ -532,18 +531,18 @@ const resolve: <L, M>(
 ) => Result<ResolvedDocument, ResolveError>
 ```
 
-契約:
+Contract:
 
-- **`audience` が I5 を型で担う。** `'publication'` なら `notesByBlockId` は空で固定され、
-  ノートは配置されない。`'working'`（Web プレビュー等）なら配置する。
-  ただし**ノートの id 一意性と targets の解決可能性は、どちらの audience でも検査する**
-  （迷子のノートを出版可否と無関係に許さない）。
-- **`numbering`（採番方針）はテーマ側の宣言である。** ただし採番結果は解決済み文書に固定されるので、
-  本文の参照と番号が食い違わない。見出しがまだ現れていない区間のブロックには前置を付けない
-  （「0.1」のような番号を作らない）。
-- **`anchorPrefix` は文書合成（論点 A-3）のためにある。** ブロック id は文書内でしか一意でないので、
-  「本体文書 + 解説文書」を合成するとアンカーが衝突しうる。合成する側が文書ごとに異なる前置を与える。
-- **文書順のキーはセグメントの `key` 昇順**（先行実装のファイル名昇順を一般化したもの）。
+- **`audience` carries I5 in types.** With `'publication'`, `notesByBlockId` is fixed to empty and
+  notes are not placed. With `'working'` (web preview, etc.), they are placed.
+  However, **note id uniqueness and the resolvability of targets are checked for either audience**
+  (orphan notes are not allowed regardless of whether the document is published).
+- **`numbering` (the numbering policy) is a declaration on the theme side.** However, the numbering result is fixed in the resolved document, so
+  references in the body and numbers never disagree. Blocks in a stretch where no heading has appeared yet get no prefix
+  (no numbers like "0.1" are produced).
+- **`anchorPrefix` exists for document composition (open question A-3).** Block ids are unique only within a document, so
+  composing "main document + commentary document" can make anchors collide. The composing side gives a different prefix per document.
+- **The document-order key is the segment `key` in ascending order** (a generalization of the predecessor implementations' file-name ascending order).
 
 ```typescript
 type ResolveError =
@@ -556,13 +555,13 @@ type ResolveError =
   | { code: 'orphan_note'; noteIds: readonly string[] }
 ```
 
-**M1 の一覧から 3 種（`duplicate_segment_key` / `duplicate_note_id` / セグメントキー重複）を足した。**
-M1 の一覧は不変条件 I1 のうち「ノート id の一意性・ブロック id との非衝突」を取りこぼしていた。
+**Three kinds (`duplicate_segment_key` / `duplicate_note_id` / duplicate segment keys) were added to the M1 list.**
+The M1 list had missed "uniqueness of note ids and non-collision with block ids" from invariant I1.
 
-判定の順序は上記のとおり固定する（先に落ちたものだけを返す）。順序を決めておかないと、
-同じ入力に対して返る code が実装の都合で変わる。
+The order of the checks is fixed as above (only the first failure is returned). Without fixing the order,
+the code returned for the same input would change depending on implementation details.
 
-### 5.6 出力ターゲット・テーマ・成果物
+### 5.6 Render targets, themes, and artifacts
 
 ```typescript
 export type RenderTarget = 'latex' | 'pdf' | 'web' | 'book'
@@ -574,72 +573,72 @@ export const emit: <T extends RenderTarget>(
 ) => Result<Artifact, EmitError>
 ```
 
-テーマの型は §8 で定める。
+The type of themes is defined in §8.
 
-### 5.7 SSOT の entity にするもの・しないもの
+### 5.7 What becomes an SSOT entity and what does not
 
-[architecture-overview.md](./architecture-overview.md) の SSOT は
-「Entity Definition（ER モデル）から CRUD / DDL / API クライアントを生成する」ものである。
-したがって **ER entity にするかどうかの判定は「その概念に CRUD エンドポイントを生成すべきか」**で行う。
+The SSOT in [architecture-overview.md](./architecture-overview.md) is
+"generating CRUD / DDL / API clients from the Entity Definition (ER model)".
+Therefore **whether to make something an ER entity is decided by "should a CRUD endpoint be generated for that concept"**.
 
-| 概念 | ER entity か | 根拠 |
+| Concept | ER entity? | Rationale |
 |---|---|---|
-| User / Document / DocumentLocale / Revision / Translation / Segment / Theme / Artifact | する | 同一性とライフサイクルを持ち、CRUD の対象になる。`DocumentLocale` が題名・公開版を、`Translation` が版対応を持つ |
-| Block / Node / Note | **しない** | ブロック単体を更新する API は存在しない（§9 の結論）。Node は再帰構造で同一性を持たない。これらは Segment が持つ**値**として Zod スキーマで SSOT に置く（当時の `realtime-web-preview/domain-model/src/block.ts` と同型。現在の実体は `domain-model/structured-text/`） |
-| ResolvedDocument / LabelIndex | しない（`projected`） | 版と採番方針から導出される投影。永続化しない |
-| Requester（認可の主体） | しない（`projected`） | [authorization-strategy.md](./authorization-strategy.md) §2 の指示どおり |
-| Subscription | する（`in-memory`） | 自 domain の entity を CRUD / pub-sub するので repository。[architecture-backend.md](./architecture-backend.md) が「in-memory の read model でも repository」と明記している |
+| User / Document / DocumentLocale / Revision / Translation / Segment / Theme / Artifact | Yes | Has identity and a lifecycle, and is subject to CRUD. `DocumentLocale` holds the title and published revision; `Translation` holds the revision correspondence |
+| Block / Node / Note | **No** | There is no API that updates a single block (the conclusion of §9). Node is a recursive structure without identity. These are placed in the SSOT as **values** held by Segment, as Zod schemas (isomorphic to the then `realtime-web-preview/domain-model/src/block.ts`; the current implementation is `domain-model/structured-text/`) |
+| ResolvedDocument / LabelIndex | No (`projected`) | A projection derived from a revision and a numbering policy. Not persisted |
+| Requester (the subject of authorization) | No (`projected`) | As instructed in [authorization-strategy.md](./authorization-strategy.md) §2 |
+| Subscription | Yes (`in-memory`) | It does CRUD / pub-sub on an entity of its own domain, so it is a repository. [architecture-backend.md](./architecture-backend.md) states explicitly that "an in-memory read model is also a repository" |
 
-**実装は `domain-model/entities/`（`entity()` による SSOT の記述）と
-`codegen/config/storage.ts`（保存先の宣言）にある。** 生成物は `domain-model/_gen/`
-（entity 定義・relation・storage 割り当ての JSON）で、`codegen/entity-definitions/cli.ts` が作る。
-storage 宣言は SSOT と突合され、**未宣言・不明・重複はエラーで落ちる**（書き忘れを静かに通さない）。
+**The implementation is in `domain-model/entities/` (the SSOT description using `entity()`) and
+`codegen/config/storage.ts` (the storage declarations).** The generated files are in `domain-model/_gen/`
+(JSON of entity definitions, relations, and storage assignments), produced by `codegen/entity-definitions/cli.ts`.
+Storage declarations are cross-checked against the SSOT, and **undeclared, unknown, or duplicate entries fail with an error** (omissions are not silently let through).
 
-ローカライズ導入後の entity は 13 個: `User` / `Account` / `Operator` / `Requester`（認可の主体、projected）/
-`Document` / `DocumentInvitation`（論点 C-2）/ `DocumentLocale` / `Revision` / `Translation` / `Segment` /
-`Theme` / `Artifact` / `Subscription`。`Document.title` は言語中立ではないため廃止し、ロケール別の
-`DocumentLocale.title` へ移した。
+After the introduction of localization there are 13 entities: `User` / `Account` / `Operator` / `Requester` (the subject of authorization, projected) /
+`Document` / `DocumentInvitation` (open question C-2) / `DocumentLocale` / `Revision` / `Translation` / `Segment` /
+`Theme` / `Artifact` / `Subscription`. `Document.title` was abolished because it is not language-neutral, and moved to the per-locale
+`DocumentLocale.title`.
 
-**ブロック列は ER の列としては JSON 文字列にしてある。** ブロックは再帰構造（ノードがノードを含む）で、
-ER のプロパティ型（primitive / struct / 参照）では表現できないためである
-（実測: `z.array(z.unknown())` / `z.record(z.unknown())` はいずれも "Unsupported schema type" になる）。
-形の正本は `domain-model/structured-text/` の型と Zod スキーマであり、
-アップロードの境界で `createRuntimeSchema` により検証する。
+**The block sequence is stored as a JSON string as an ER column.** Blocks are a recursive structure (nodes contain nodes),
+which cannot be expressed with ER property types (primitive / struct / reference)
+(measured: both `z.array(z.unknown())` and `z.record(z.unknown())` result in "Unsupported schema type").
+The source of truth for the shape is the types and Zod schemas in `domain-model/structured-text/`,
+validated at the upload boundary by `createRuntimeSchema`.
 
 ---
 
-## 6. Context `live-site` のモデル
+## 6. Model of the `live-site` context
 
-### 6.1 集約
+### 6.1 Aggregates
 
-**集約ルートは公開サイト LiveSite**（＝ある文書の公開面）。境界は「配信中の版番号と、それに紐づく購読の集合」。
+**The aggregate root is the live site LiveSite** (= the published face of a document). The boundary is "the revision number being served, and the set of subscriptions tied to it".
 
-| 概念 | 種別 | 同一性 |
+| Concept | Kind | Identity |
 |---|---|---|
-| LiveSite | entity（集約ルート） | `documentId` |
-| Subscription | entity | `subscriptionId`（1 接続） |
-| DocumentManifest | 値オブジェクト | なし（版番号とセグメント一覧のスナップショット） |
-| RenderedFragment | 値オブジェクト | なし |
+| LiveSite | entity (aggregate root) | `documentId` |
+| Subscription | entity | `subscriptionId` (one connection) |
+| DocumentManifest | value object | none (a snapshot of the revision number and the segment list) |
+| RenderedFragment | value object | none |
 
-不変条件: **配信中の版は常に「不変条件 I1–I3 を満たすと確定した版」のいずれか 1 つである。**
-中途半端な状態（一部のセグメントだけ新しい）を閲覧者へ見せない。
+Invariant: **the revision being served is always one of the "revisions settled as satisfying invariants I1–I3".**
+A half-finished state (only some segments new) is never shown to viewers.
 
-### 6.2 `document` Context への ACL
+### 6.2 ACL to the `document` context
 
 ```typescript
 // live-site/domain/interfaces/gateways/document-gateway.ts
 
 export interface DocumentGateway {
-  /** 現在公開中の版のマニフェスト（版番号 + セグメントの並びと内容ハッシュ）。 */
+  /** The manifest of the currently published revision (revision number + segment order and content hashes). */
   getManifest(documentId: string): Promise<Result<DocumentManifest, GetManifestError>>
   /**
-   * 指定 locale の公開 manifest。利用不能な翻訳は `missing_translation` として返し、
-   * 原文へ暗黙にフォールバックしない。
+   * The published manifest for the given locale. An unavailable translation is returned as `missing_translation`,
+   * without implicitly falling back to the source text.
    */
   getLocalizedManifest(
     input: GetLocalizedManifestInput,
   ): Promise<Result<LocalizedDocumentManifest, GetLocalizedManifestError>>
-  /** ある版のあるセグメントの、Web ターゲット成果物断片。 */
+  /** The Web-target artifact fragment for a given segment of a given revision. */
   getFragment(
     documentId: string,
     revision: RevisionNumber,
@@ -648,78 +647,78 @@ export interface DocumentGateway {
 }
 ```
 
-`live-site` は `Block` / `Node` を知らない。これが §4.1 で述べた「ACL が退化しない」ことの実体である。
+`live-site` does not know `Block` / `Node`. This is the substance of "the ACL does not degenerate" stated in §4.1.
 
 ---
 
-## 7. 設計判断 1: 正本の表現をどちらへ寄せるか
+## 7. Design decision 1: which way to lean the representation of the source of truth
 
-詳細な対照表は [design-notes/output-format-capabilities.md](./design-notes/output-format-capabilities.md)。
+The detailed comparison table is in [design-notes/output-format-capabilities.md](./design-notes/output-format-capabilities.md).
 
-### 7.1 結論
+### 7.1 Conclusion
 
-**どちらにも寄せない。正本は意味だけを持ち、出力形式固有の体裁を一切持たない。**
+**Lean toward neither. The source of truth holds only semantics, and none of the presentation specific to an output format.**
 
-これは新しい方針ではなく、先行実装が既に実践していることの明文化である（F6）。
-`build-latex.ts` は `documentclass`・パッケージ・フォント・定理環境名・見出し level → `\part` の対応・
-`\fitdisplay` を**すべて生成器側に持ち**、`content/` 側にはそれらの記述が 1 つも無い。
-Web ビューア側も同じブロック列から独立に体裁を決めている。
-**同じ正本が既に 2 つの体裁へ写っている**ことが、この原則が成立するという一次証拠である。
+This is not a new policy but a statement of what the predecessor implementations already practice (F6).
+`build-latex.ts` holds `documentclass`, packages, fonts, theorem environment names, the mapping from heading level → `\part`, and
+`\fitdisplay` **all on the generator side**, and the `content/` side contains not a single one of them.
+The web viewer side also decides its presentation independently from the same block sequence.
+**The same source of truth is already mapped onto two presentations**, which is primary evidence that this principle holds.
 
-### 7.2 意味と体裁を分ける判定基準
+### 7.2 Criteria for separating semantics from presentation
 
-曖昧な語感で分けない。次の 1 問で判定する。
+Do not separate them by vague feel. Decide with the following single question.
 
-> **その情報を落として出力ターゲットだけを取り替えたとき、文書が主張している内容は変わるか。**
-> 変わるなら意味（正本）、変わらないなら体裁（テーマ）。
+> **If that information is dropped and only the render target is swapped, does what the document claims change?**
+> If it changes, it is semantics (source of truth); if not, it is presentation (theme).
 
-適用例:
+Example applications:
 
-| 情報 | 判定 | 理由 |
+| Information | Decision | Reason |
 |---|---|---|
-| ブロックが定理か定義か | 意味 | 取り替えると主張の身分が変わる |
-| 「定理」と呼ぶか "Theorem" と呼ぶか | 体裁 | 主張は変わらない |
-| ラベルと参照の関係 | 意味 | どの主張を使ったかが変わる |
-| 参照が「定理 2.7」と出るか番号なしリンクで出るか | 体裁 | 指している先は同じ |
-| 見出しの階層（level） | 意味 | 論理構造が変わる |
-| 主張が主定理かサブ定理か | 意味 | どれがその章の到達点かが変わる |
-| サブ定理を閉じて出すか開いて出すか | 体裁 | どれが到達点かは変わらない |
-| level 1 を `\part` に写すか `\section` に写すか | 体裁 | 階層関係は同じ |
-| 定理番号が節ごとにリセットされるか通しか | 体裁 | どの主張かは変わらない（ただし採番結果は解決済み文書に固定する。§5.5） |
-| 改ページ・段組・フロートの配置 | 体裁 | 内容は変わらない |
-| 折りたたみ・検索・ホバー展開 | 体裁 | 内容は変わらない |
-| ノートが本文か補足か | 意味 | I5 の対象。出版物に載るか載らないかが変わる |
-| TODO が残っていること | 意味 | 未完であるという事実そのもの |
+| Whether a block is a theorem or a definition | Semantics | Swapping changes the standing of the claim |
+| Whether it is called "Theorem" or by its Japanese equivalent | Presentation | The claim does not change |
+| The relation between labels and references | Semantics | Which claim was used changes |
+| Whether a reference appears as "Theorem 2.7" or as an unnumbered link | Presentation | The target is the same |
+| The heading hierarchy (level) | Semantics | The logical structure changes |
+| Whether a claim is a main theorem or a sub-theorem | Semantics | Which is the destination of that chapter changes |
+| Whether sub-theorems are shown collapsed or expanded | Presentation | Which is the destination does not change |
+| Whether level 1 maps to `\part` or `\section` | Presentation | The hierarchical relation is the same |
+| Whether theorem numbers reset per section or run continuously | Presentation | Which claim it is does not change (but the numbering result is fixed in the resolved document; §5.5) |
+| Page breaks, columns, placement of floats | Presentation | The content does not change |
+| Folding, search, expand-on-hover | Presentation | The content does not change |
+| Whether a note is body or supplement | Semantics | Subject to I5. Whether it appears in the published output changes |
+| That a TODO remains | Semantics | The very fact that something is unfinished |
 
-### 7.3 中立化できない残余: 数式
+### 7.3 The residue that cannot be neutralized: math
 
-**数式だけは中立化できない。** `math` / `displayMath` は LaTeX 文字列であり（F3）、
-これは LaTeX 方言そのものである。中立な数式表現（MathML 等）へ置き換える選択肢は取らない。
-根拠は先行 3 実装がすべて「KaTeX 向けの LaTeX 文字列」で一致していること（F3）と、
-純粋 LaTeX 出力が必須要件であること（`README.md`）である。
+**Math alone cannot be neutralized.** `math` / `displayMath` are LaTeX strings (F3),
+and that is the LaTeX dialect itself. We do not take the option of replacing it with a neutral math representation (MathML, etc.).
+The rationale is that all three predecessor implementations agree on "LaTeX strings intended for KaTeX" (F3), and
+that pure LaTeX output is a required feature (`README.md`).
 
-したがって**制約として明示する**: 正本に書ける数式は
-**「LaTeX（tectonic + amsmath）と KaTeX の両方が解釈できる部分集合」に限る。**
-これは妥協ではなく、正本が単一であるための必要条件であり、機械検査の対象にする
-（`build-latex.ts` が既に「フォントに無い文字ゼロ」「版面外へ出た行ゼロ」を検査して落としているのと同じ扱い）。
+It is therefore **stated explicitly as a constraint**: math that can be written in the source of truth is
+**limited to "the subset that both LaTeX (tectonic + amsmath) and KaTeX can interpret".**
+This is not a compromise but a necessary condition for the source of truth to be single, and it is subject to machine checks
+(treated the same way as `build-latex.ts` already checking and failing on "zero characters missing from the font" and "zero lines overflowing the text block").
 
-### 7.4 ある形式でしか表現できないものが出てきたときの規約
+### 7.4 Convention for content expressible in only one format
 
-正本に持ちたくなったとき、次の順で判定する。**「黙って落とす」は常に禁止**（F7 の思想）。
+When something is tempting to put into the source of truth, decide in the following order. **"Silently dropping" is always forbidden** (the philosophy of F7).
 
-1. **その情報は §7.2 の判定で意味か。** 体裁なら正本に入れない。テーマ／レイアウト側で表現する。終了。
-2. 意味である場合、**全ターゲットが劣化つきで表現できるか。** できるなら正本に入れ、
-   各ターゲットのテーマが劣化表現を持つことを**型で必須にする**（未実装のターゲットがあれば
-   コンパイルが通らない）。例: TODO ノードは LaTeX では太字マーカー、Web では強調表示。
-3. 表現できないターゲットがある場合、**生成をエラーで落とす。** 出力から無言で消さない。
-4. それでも中立化できず生の表現が要るなら、**全ターゲットぶんの代替表現を型で必須にする**。
-   1 つでも欠ければ値を構築できない。これが判定 3 の「黙って落とさない」を型で担保する形である。
+1. **Is the information semantics under the criterion of §7.2?** If it is presentation, it does not go into the source of truth. Express it on the theme / layout side. Done.
+2. If it is semantics, **can every target express it, possibly degraded?** If so, put it into the source of truth, and
+   **make it mandatory in types** that each target's theme has a degraded representation (if any target is not implemented,
+   compilation fails). Example: a TODO node is a bold marker in LaTeX and highlighted on the web.
+3. If some target cannot express it, **fail generation with an error.** Do not silently remove it from the output.
+4. If it still cannot be neutralized and a raw representation is needed, **make alternative representations for all targets mandatory in types**.
+   If even one is missing, the value cannot be constructed. This is the form in which "do not silently drop" from step 3 is guaranteed by types.
 
 ```typescript
 /**
- * 中立化できず、ターゲットごとの生表現が避けられない要素（例外扱い）。
- * `render` は全 RenderTarget を網羅しないと型として成立しないので、
- * 「専用表現を持つなら全形式の代替を必ず用意する」が強制される。
+ * An element that cannot be neutralized and for which per-target raw representations are unavoidable (treated as an exception).
+ * `render` does not type-check unless it covers every RenderTarget, so
+ * "if it has a dedicated representation, alternatives for all formats must be provided" is enforced.
  */
 export type RawNode = {
   type: 'raw'
@@ -727,13 +726,13 @@ export type RawNode = {
 }
 ```
 
-**劣化で足りるもの（判定 2）は正本に入れない。** 段組・コラム・折りたたみのように
-「一部ターゲットにしか対応物が無いが、無くても意味が完全」なものは、正本ではなく
-テーマ／レイアウト側の提示ヒントとして持ち、適用媒体を型に埋める。
-出力形式は 2 つの媒体に分かれ、能力差の大半はこの軸で説明できる。
+**Things for which degradation suffices (step 2) do not go into the source of truth.** Things like multi-column layout, sidebars, and folding,
+which "have a counterpart only in some targets, but whose meaning is complete without it", are held not in the source of truth but
+as presentation hints on the theme / layout side, with the applicable medium embedded in the type.
+Output formats divide into two media, and most of the differences in capability are explained along this axis.
 
 ```typescript
-/** 媒体。ページ組（paged）か連続フロー（flowed）か。 */
+/** Medium. Paged layout (paged) or continuous flow (flowed). */
 export type Medium = 'paged' | 'flowed'
 export const MEDIUM_OF: Record<RenderTarget, Medium> = {
   latex: 'paged',
@@ -742,167 +741,167 @@ export const MEDIUM_OF: Record<RenderTarget, Medium> = {
   web: 'flowed',
 }
 
-/** 提示ヒント。正本ではなくテーマ／レイアウトが持つ。適用媒体を型で限定する。 */
+/** Presentation hint. Held by the theme / layout, not the source of truth. The applicable medium is restricted in types. */
 export type PresentationHint =
   | { kind: 'columnBreak'; medium: 'paged' }
   | { kind: 'aside'; medium: 'paged'; body: readonly Node[] }
   | { kind: 'collapsible'; medium: 'flowed'; body: readonly Node[] }
 ```
 
-### 7.5 図表（M2 で確定）
+### 7.5 Figures (settled in M2)
 
-M1 の時点では、どのスキーマにも図表のノードが存在しなかった
-（`exact-solution-of-2d-ising-model/structured-latex/schema.ts` の語彙は 7 種で、
-`tools/build-latex.ts` は `graphicx` を読み込んでいるのに**それを使うノードが無い**）。
-M2 で、依頼者の判断を受けて次のとおり確定した。
+At the time of M1, no schema had a node for figures
+(the vocabulary of `exact-solution-of-2d-ising-model/structured-latex/schema.ts` has 7 kinds, and
+`tools/build-latex.ts` loads `graphicx` but **no node uses it**).
+In M2, following the maintainer's decision, this was settled as follows.
 
-**結論: 語彙に 2 つだけ足す。図表は**ブロック**、画像は**ノード**。**
+**Conclusion: add only two things to the vocabulary. A figure is a **block**, an image is a **node**.**
 
 ```typescript
 type ImageNode  = { type: 'image'; assetKey: string; alt: string }
 type FigureBlock<L> = {
   id; labels: readonly L[]
   kind: 'figure'
-  content: readonly Node<L>[]     // 画像ノードを含む本体
-  caption?: readonly Node<L>[]    // キャプション（段落・数式・参照が書ける）
+  content: readonly Node<L>[]     // the body, containing image nodes
+  caption?: readonly Node<L>[]    // the caption (paragraphs, math, and references can be written)
 }
 ```
 
-根拠:
+Rationale:
 
-1. **図表がブロックであること**は §5.3 の判定基準から出る。文書順に位置を占め、`id` を持ち、
-   `labels` を宣言して「図 3 参照」の宛先になり、番号が振られる。ノード（同一性を持たない中身）では
-   これを満たせない。一方、参照も番号も持たない挿絵はノード（`image`）で足りる。**両方を用意した**のは、
-   実例がどちらにも寄りうるためである。
-2. **キャプションはノード列であって、ノート（`Note`）ではない。** ノートは出版物に載らない補足（I5）で
-   あり、キャプションをそこへ置くと出版物から図の説明が消える。ノード列にすることで、
-   キャプションの中に数式や相互参照を書ける（既存の語彙をそのまま再利用する）。
-3. **画像の実体は正本に置かない。** LaTeX ではビルドディレクトリ相対パス、Web では配信 URL と
-   解決規則が違う。正本が持つのは資産の名前（`assetKey`）だけで、ターゲットごとの解決は
-   出力器へ渡す資産解決器が持つ。これを守らないと、正本が出力形式を知ることになり §7.1 が崩れる。
-4. **`alt` は必須。** §7.4 の判定 2（全ターゲットが劣化つきで表現できること）を満たすための最低条件で、
-   テキストしか出せない文脈へ落とせない要素を正本に入れないため。
+1. **That a figure is a block** follows from the criteria of §5.3. It occupies a position in document order, has an `id`,
+   declares `labels` and becomes the target of "see Figure 3", and is numbered. A node (content without identity)
+   cannot satisfy this. On the other hand, an illustration with neither references nor a number is adequately a node (`image`). **Both were provided**
+   because real cases can lean either way.
+2. **A caption is a node sequence, not a note (`Note`).** A note is a supplement that does not appear in the published output (I5),
+   and placing the caption there would remove the figure's description from the published output. Making it a node sequence
+   allows math and cross-references to be written inside the caption (reusing the existing vocabulary as is).
+3. **The image itself is not placed in the source of truth.** In LaTeX it is a path relative to the build directory; on the web it is a delivery URL; the
+   resolution rules differ. The source of truth holds only the asset name (`assetKey`), and per-target resolution is held by
+   the asset resolver passed to the renderer. Without this, the source of truth would know about output formats and §7.1 would break.
+4. **`alt` is required.** It is the minimum condition for satisfying step 2 of §7.4 (every target can express it, possibly degraded),
+   so that no element that cannot be degraded into a text-only context enters the source of truth.
 
-**「LaTeX を正本にしてレンダー時にパースする」案は採らない。** 技術的には可能で
-（`unified-latex` / LaTeXML / tex4ht などが実在する）、数式が既に LaTeX 文字列であることとも整合するが、
-(a) TeX はマクロ展開系なので「宣言した部分集合」しか扱えず、その部分集合の維持コストが正本側へ移る、
-(b) `\ref{}` が単なる文字列になり、**未解決参照・フィールドの打ち間違い・固有メタデータの型検査が
-すべて失われる**（先行実装が 945 件の相互参照を守っている仕組みそのもの）、
-(c) 図表に限っても `\includegraphics` のパス解決は結局ターゲットごとに要るので、
-図表という概念は消えず**宣言されずに文字列へ埋もれる**だけになる。
-LaTeX を書き味として使いたい要求は、正本の表現ではなく**入力経路**の側で満たす（§16）。
+**The proposal "make LaTeX the source of truth and parse it at render time" is not adopted.** It is technically possible
+(`unified-latex` / LaTeXML / tex4ht and the like exist), and consistent with math already being LaTeX strings, but
+(a) TeX is a macro-expansion system, so only a "declared subset" can be handled, and the cost of maintaining that subset moves to the source-of-truth side,
+(b) `\ref{}` becomes a mere string, and **unresolved references, mistyped fields, and type checking of project-specific metadata
+are all lost** (the very mechanism by which the predecessor implementation protects 945 cross-references),
+(c) even for figures alone, path resolution for `\includegraphics` is needed per target anyway, so
+the concept of a figure does not disappear but merely gets **buried in strings without being declared**.
+The desire to use LaTeX for its writing feel is satisfied on the side of the **input path**, not the representation of the source of truth (§16).
 
-**資産（画像ファイル）の受け入れと配信は M2 の範囲外である。** `assetKey` から実体への解決は
-M5（Web 生成）と M7（ホスティング）で決める。正本側の契約は上記で閉じており、後から
-資産の entity を足しても入力言語は変わらない。
+**Accepting and delivering assets (image files) is outside the scope of M2.** Resolution from `assetKey` to the actual file is
+decided in M5 (web generation) and M7 (hosting). The contract on the source-of-truth side is closed as above, and adding
+an asset entity later does not change the input language.
 
-### 7.6 図式
+### 7.6 Diagrams
 
-章の依存関係のような「箱・枠・矢印」の図を、画像ファイルではなく**構造**として正本に持つ。
-語彙に `diagram` ノードを 1 つ足した（図表ブロック `figure` の `content` に置き、キャプションと番号は
-図表ブロックが持つ）。
+"Box, group, and edge" diagrams, such as chapter dependencies, are held in the source of truth as **structure**, not as image files.
+One `diagram` node was added to the vocabulary (it is placed in the `content` of a figure block `figure`, and the caption and number are held by
+the figure block).
 
 ```typescript
 type DiagramNode = {
   type: 'diagram'
-  groups: readonly { id; title: readonly (TextNode | MathNode)[] }[]          // 枠
-  boxes:  readonly { id; title; group?: string; column: number; row: number }[] // 箱と格子位置
-  edges:  readonly { from: string; to: string }[]                              // 矢印
+  groups: readonly { id; title: readonly (TextNode | MathNode)[] }[]          // groups (frames)
+  boxes:  readonly { id; title; group?: string; column: number; row: number }[] // boxes and grid positions
+  edges:  readonly { from: string; to: string }[]                              // edges (arrows)
 }
 ```
 
-根拠:
+Rationale:
 
-1. **図式はノードである。** 図式自体は「図 3 を見よ」と指されず番号も持たない（§5.3 の判定）。
-   指され、数えられるのは包んでいる図表ブロックである。
-2. **箱の位置は著者が格子（列・行）で決める。自動レイアウトはしない。** 自動レイアウトは入力の
-   小さな変化で配置が大きく動き、矢印がねじれても著者が直す手段を持たない。位置を著者が持てば、
-   ねじれは著者が位置を変えて解く。列は小数を許し（列の間に置くため）、行は整数で、
-   **矢印は上の行から下の行へ向かう**（行は矢印の向きに沿った順位である）。
-3. **座標は正本に持たない。** 座標・寸法・線の太さは体裁であり（§7.2）、正本が持つのは
-   箱・枠・矢印と格子位置だけである。座標は出力器が共有する 1 か所
-   （`renderers/diagram/layout.ts`）が計算し、HTML（SVG）と LaTeX（TikZ）はそれを描くだけにする。
-   出力形式ごとに座標を計算すると、同じ図式が出力ごとに違う形になる。
-4. **題は地の文と行中数式だけ。** 参照・引用・箇条を許すと、解決済み文書が図式の内側まで
-   参照を解決しなければならなくなるが、箱の名前から別のブロックを指す実例は無い。
-5. **代替文 `alt` は持たない。** 箱の題と矢印の両端を並べれば中身が尽きるので、
-   テキストしか出せない文脈へ構造から劣化できる（§7.4 判定 2）。
+1. **A diagram is a node.** The diagram itself is not pointed to as "see Figure 3" and has no number (the criterion of §5.3).
+   What is pointed to and counted is the enclosing figure block.
+2. **The author decides box positions on a grid (column, row). There is no automatic layout.** With automatic layout, small changes in the input
+   move the placement a lot, and when edges get tangled the author has no means to fix it. If the author holds the positions,
+   the author resolves tangles by changing positions. Columns allow fractions (to place boxes between columns), rows are integers, and
+   **edges go from an upper row to a lower row** (rows are ranks along the direction of the edges).
+3. **Coordinates are not held in the source of truth.** Coordinates, dimensions, and line widths are presentation (§7.2); the source of truth holds only
+   boxes, groups, edges, and grid positions. Coordinates are computed in one place shared by the renderers
+   (`renderers/diagram/layout.ts`), and HTML (SVG) and LaTeX (TikZ) only draw them.
+   If coordinates were computed per output format, the same diagram would take a different shape in each output.
+4. **Titles are only running text and inline math.** Allowing references, citations, or lists would require the resolved document to resolve
+   references inside diagrams, but there is no real case of a box name pointing to another block.
+5. **There is no alt text `alt`.** Listing box titles and both ends of each edge exhausts the content, so
+   it can be degraded from the structure into a text-only context (§7.4 step 2).
 
-検査の分担: 箱の所属先の枠・矢印の両端が宣言された id であることは型で落とす（`diagram` 構築子の
-`const` 型引数）。id の重複・同じ位置の重複・上向きの矢印・箱の無い枠は実行時検証
-（`diagramIssuesOf`）が落とす。途中の箱に当たらずに矢印を引けない配置、枠どうしの重なり、
-矢印が箱や枠の題に重なることは、幾何の計算が誤りとして返す（描けないものを黙って描かない。§7.4 判定 3）。
+Division of checks: that a box's group and both ends of an edge are declared ids is rejected by types (the `const` type argument of the `diagram`
+constructor). Duplicate ids, duplicate positions, upward edges, and groups with no boxes are rejected by runtime validation
+(`diagramIssuesOf`). Placements where an edge cannot be drawn without hitting an intermediate box, overlapping groups,
+and edges overlapping a box or group title are returned as errors by the geometric computation (what cannot be drawn is not silently drawn; §7.4 step 3).
 
 ---
 
-## 8. 設計判断 2: カスタマイズで何を開き、何を開かないか
+## 8. Design decision 2: what to open and what to keep closed for customization
 
-詳細は [design-notes/customization-boundary.md](./design-notes/customization-boundary.md)。
+Details are in [design-notes/customization-boundary.md](./design-notes/customization-boundary.md).
 
-### 8.1 「利用者」は 3 役ある
+### 8.1 "Users" play three roles
 
-| 役割 | 何をする人か | 開く対象 |
+| Role | What they do | What is opened to them |
 |---|---|---|
-| **著者** | 構造化テキスト（正本）を書く | 意味。ブロック・ノード・ラベル・ノート、およびプロジェクト固有メタデータの**宣言** |
-| **組み込み開発者** | レンダラーを自分の文書に組み込み、体裁を決める | 体裁。テーマ・レイアウト・採番方針 |
-| **閲覧者** | 公開サイトを読む | 何も開かない（静的HTMLは read-only） |
+| **Author** | Writes structured text (the source of truth) | Semantics. Blocks, nodes, labels, notes, and the **declaration** of project-specific metadata |
+| **Integrator** | Embeds the renderer into their own document and decides the presentation | Presentation. Theme, layout, numbering policy |
+| **Viewer** | Reads the live site | Nothing (static HTML is read-only) |
 
-「デザインとレイアウトは利用者側でカスタマイズできる」（`README.md`）の利用者は**組み込み開発者**である。
+The "user" in "design and layout can be customized by the user" (`README.md`) is the **integrator**.
 
-### 8.2 判定基準
+### 8.2 Criteria
 
-開く／開かないは次の 2 条件の連言で決める。
+Whether to open or not is decided by the conjunction of the following two conditions.
 
-> **(a) §7.2 の判定で体裁であること。かつ (b) それを差し替えても不変条件 I1–I5 を破れないこと。**
+> **(a) It is presentation under the criterion of §7.2, and (b) swapping it cannot break invariants I1–I5.**
 
-(b) が効く例: 「参照の表示形式」は体裁なので (a) は満たすが、
-参照を**出力しない**という差し替えを許すと I2 の意味が失われる。したがって
-「参照をどう見せるか」は開き、「参照を消すか」は開かない。テーマは
-`ResolvedRef` を受け取って必ず何かを出力する関数として型付けられ、省略できない。
+An example where (b) matters: "the display format of references" is presentation, so (a) holds, but
+allowing a swap that **does not output** references would lose the meaning of I2. Therefore
+"how to show a reference" is opened, and "whether to remove a reference" is not. A theme is
+typed as a function that receives a `ResolvedRef` and always outputs something, and cannot omit it.
 
-### 8.3 項目ごとの結論
+### 8.3 Conclusions per item
 
-| 項目 | 開く | 理由 |
+| Item | Open? | Reason |
 |---|---|---|
-| LaTeX プリアンブル（documentclass / パッケージ / フォント） | **開く** | 体裁。`build-latex.ts` が固定値で持っている部分そのもの |
-| 定理環境の見出し語（「定理」/"Theorem"） | **開く** | 体裁 |
-| 採番規則（節ごとリセット / 通し番号 / 環境間で番号を共有するか） | **開く** | 体裁。`build-latex.ts` は 5 環境で番号を共有しているが、これは一つの選択にすぎない |
-| 見出し level → 節コマンドの対応 | **開く** | 体裁。`build-latex.ts` が level 1 を `\part` に写した判断は文書ごとに変わる |
-| CSS・配色・タイポグラフィ | **開く** | 体裁 |
-| ブロック種別ごとの表示コンポーネント | **開く（役割単位で）** | 体裁。ただし §8.4 の器の中でのみ |
-| 段組・コラムの配置規則 | **開く** | 体裁 |
-| 目次の有無・深さ | **開く** | 体裁 |
-| 数式の描画エンジン（KaTeX 以外） | **開く** | 体裁。ただし入力が §7.3 の部分集合であることは動かない |
-| **ブロック種別・ノード種別の追加** | **開かない** | 意味。追加すると全ターゲットの出力器が対応を迫られる（§7.4 の判定 2 が型で強制される）。テーマの機構では受けない |
-| **プロジェクト固有メタデータの追加** | 開く（ただし**著者**に、テーマとは別機構で） | 意味の拡張。§8.5 |
-| **不変条件 I1–I5** | **開かない** | 破れると正本が正本でなくなる |
-| **文書順** | **開かない** | F1 が正本の定義そのもの |
-| **解決済み文書より前段への介入** | **開かない** | テーマが正本に触れると体裁が意味へ漏れる |
+| LaTeX preamble (documentclass / packages / fonts) | **Open** | Presentation. Exactly the part `build-latex.ts` holds as fixed values |
+| Heading words of theorem environments ("Theorem" or its Japanese equivalent) | **Open** | Presentation |
+| Numbering rules (reset per section / continuous / whether environments share counters) | **Open** | Presentation. `build-latex.ts` shares counters across 5 environments, but that is just one choice |
+| Mapping from heading level → sectioning command | **Open** | Presentation. The decision in `build-latex.ts` to map level 1 to `\part` varies per document |
+| CSS, color scheme, typography | **Open** | Presentation |
+| Display components per block kind | **Open (per role)** | Presentation. But only within the container of §8.4 |
+| Placement rules for columns and sidebars | **Open** | Presentation |
+| Presence and depth of a table of contents | **Open** | Presentation |
+| Math rendering engine (other than KaTeX) | **Open** | Presentation. But the input being the subset of §7.3 does not change |
+| **Adding block kinds or node kinds** | **Closed** | Semantics. Adding one forces the renderers of all targets to support it (step 2 of §7.4 is enforced by types). Not accepted through the theme mechanism |
+| **Adding project-specific metadata** | Open (but to the **author**, through a mechanism separate from themes) | A semantic extension. §8.5 |
+| **Invariants I1–I5** | **Closed** | If broken, the source of truth is no longer a source of truth |
+| **Document order** | **Closed** | F1 is the very definition of the source of truth |
+| **Intervening upstream of the resolved document** | **Closed** | If a theme touches the source of truth, presentation leaks into semantics |
 
-### 8.4 テーマの器
+### 8.4 The theme container
 
-**テーマは宣言的な設定を基本とし、任意コードは許さない。**
-根拠は [programming-philosophy.md](./programming-philosophy.md) のエントロピー最小化
-（選択肢の多さを減らす）と [language-selection.md](./language-selection.md) の型安全絶対条件である。
-テキスト出力（LaTeX / 書籍）は宣言だけで足りる。
+**Themes are fundamentally declarative settings; arbitrary code is not allowed.**
+The rationale is entropy minimization in [programming-philosophy.md](./programming-philosophy.md)
+(reducing the number of choices) and the absolute requirement of type safety in [language-selection.md](./language-selection.md).
+For text outputs (LaTeX / book), declarations alone suffice.
 
-Web だけは例外を設けるが、**任意コードではなく「役割ごとの型付きコンポーネント差し替え」**に閉じる。
-差し替え可能な役割の集合は閉じたユニオンであり、各コンポーネントの Props は
-解決済み文書の型で固定される。ここが「テーマが正本に触れられない」ことを型で保証する箇所である。
+The web alone gets an exception, but it is confined to **"typed component replacement per role", not arbitrary code**.
+The set of replaceable roles is a closed union, and the Props of each component are
+fixed by the types of the resolved document. This is where "a theme cannot touch the source of truth" is guaranteed by types.
 
 ```typescript
-/** テーマが差し替えられる役割。閉じたユニオン（増やせるのはレンダラー本体だけ）。 */
+/** The roles a theme can replace. A closed union (only the renderer itself can extend it). */
 export type ThemeSlot =
   | 'document' | 'outline'
   | 'heading' | 'theoremLike' | 'statement' | 'proof' | 'note'
   | 'paragraph' | 'list' | 'inlineMath' | 'displayMath' | 'reference' | 'todo'
 
-/** 全ターゲット共通の宣言部分。 */
+/** The declarative part common to all targets. */
 export type CommonTheme = {
   numbering: NumberingPolicy
-  /** kind → 見出し語。全 kind 必須（書き忘れを型で落とす）。 */
+  /** kind → heading word. Required for every kind (omissions are rejected by types). */
   labels: Record<BlockKind, string>
-  /** 参照の表示。省略できない（§8.2 の (b)）。 */
+  /** Display of references. Cannot be omitted ((b) of §8.2). */
   referenceFormat: 'number-with-kind' | 'number-only' | 'title'
 }
 
@@ -910,20 +909,20 @@ export type LatexTheme = CommonTheme & {
   documentClass: string
   packages: readonly string[]
   fonts: { cjkMain?: string; cjkSans?: string }
-  /** 見出し level → 節コマンド。1..6 すべて必須。 */
+  /** Heading level → sectioning command. All of 1..6 are required. */
   sectionCommands: Record<HeadingLevel, string>
   theoremEnvironments: Record<TheoremLikeKind, { env: string; sharesCounterWith?: TheoremLikeKind }>
 }
 
 export type WebTheme = CommonTheme & {
   tokens: StyleTokens
-  /** 役割ごとのコンポーネント差し替え。未指定の役割は既定実装が使われる。 */
+  /** Component replacement per role. Roles not specified use the default implementation. */
   components?: Partial<{ [S in ThemeSlot]: ComponentFor<S> }>
 }
 
 export type BookTheme = LatexTheme & {
   columns: 1 | 2
-  /** コラムの差し込み規則。§13 の承認待ち論点に依存する。 */
+  /** Rules for inserting sidebars. Depends on an open question awaiting approval in §13. */
   columnPlacement: ColumnPlacementPolicy
 }
 
@@ -934,122 +933,122 @@ export type ThemeFor<T extends RenderTarget> = T extends 'latex' | 'pdf'
     : BookTheme
 ```
 
-`Record<BlockKind, string>` / `Record<HeadingLevel, string>` を `Partial` にしないのは、
-「宣言の書き忘れを静かに通さない」という [architecture-overview.md](./architecture-overview.md) の
-resolver 方針（明示宣言のみを正とし既定で埋めない）をテーマにも適用するためである。
+`Record<BlockKind, string>` / `Record<HeadingLevel, string>` are not made `Partial` in order to apply to themes as well
+the resolver policy of [architecture-overview.md](./architecture-overview.md), "do not silently let omitted declarations through"
+(only explicit declarations are correct; do not fill in with defaults).
 
-### 8.5 意味の拡張と体裁の拡張は別機構にする
+### 8.5 Semantic extensions and presentation extensions are separate mechanisms
 
-F8 のメタデータ（`habitat` / `realEscape` / `verification` / `lean`）は
-**検証のための意味**であって体裁ではない。`integrable-lattice/structured-latex/README.md` は
-これを「散文の約束事にせず、本文ブロックの必須フィールドとして型で強制する」ためのものだと明記しており、
-体裁を変える目的を持たない。
+The metadata in F8 (`habitat` / `realEscape` / `verification` / `lean`) is
+**semantics for verification**, not presentation. `integrable-lattice/structured-latex/README.md`
+states explicitly that it exists to "enforce, in types, as required fields of body blocks rather than as prose conventions", and
+it has no purpose of changing presentation.
 
-したがって:
+Therefore:
 
-- **意味の拡張**は §5.4 の `blockMeta` で受ける。著者が宣言し、正本の型検査と実行時検証に参加する。
-- **体裁の拡張**は §8.4 のテーマで受ける。組み込み開発者が宣言し、解決済み文書より後段でだけ効く。
-- **両者を同じ機構にしない。** 混ぜると「メタデータを足すと見た目が変わる」「テーマを変えると検証が変わる」
-  という経路ができ、意味と体裁の分離（§7.1）が壊れる。
-  解決済み文書の `meta` が `unknown` 型で運ばれ、出力器がそれを体裁の判断に使わないのはこのためである。
+- **Semantic extensions** are accepted through `blockMeta` in §5.4. The author declares them, and they participate in the source of truth's type checking and runtime validation.
+- **Presentation extensions** are accepted through the theme in §8.4. The integrator declares them, and they take effect only downstream of the resolved document.
+- **The two are not made the same mechanism.** Mixing them creates paths such as "adding metadata changes how it looks" and "changing the theme changes verification",
+  breaking the separation of semantics and presentation (§7.1).
+  This is why the resolved document's `meta` is carried as type `unknown` and renderers do not use it for presentation decisions.
 
 ---
 
-## 9. 設計判断 3: 部分アップロードにおける更新の単位
+## 9. Design decision 3: the unit of update in partial uploads
 
-詳細は [design-notes/incremental-update-unit.md](./design-notes/incremental-update-unit.md)。
+Details are in [design-notes/incremental-update-unit.md](./design-notes/incremental-update-unit.md).
 
-### 9.1 結論
+### 9.1 Conclusion
 
-- **アップロード（受け付け）の単位は、セグメント（＝ソースファイル 1 つ分のブロック列）。**
-- **公開（確定・配信）の単位は、文書全体の版（Revision）。**
+- **The unit of upload (acceptance) is the segment (= the block sequence of one source file).**
+- **The unit of publication (settling and delivery) is the revision of the whole document.**
 
-2 つの単位を分けることが結論の中身である。
+Separating these two units is the substance of the conclusion.
 
-### 9.2 なぜブロック 1 件ではないか
+### 9.2 Why not a single block
 
-**文書順の正本はブロック配列の並びである**（F1）。ブロック自身は「自分がどこに入るか」を持っていない。
-したがってブロック単体を送っても挿入位置が決まらず、削除・並べ替えも表現できない。
-ブロック単位にするには、正本に順序フィールド（`order`）を持たせるしかないが、
-それは F1 を書き換えることであり、先行実装 2 つの前提を同時に壊す。採らない。
+**The source of truth for document order is the order of the block array** (F1). A block itself does not hold "where it goes".
+So sending a single block does not determine the insertion position, and deletion and reordering cannot be expressed either.
+Making the block the unit would require giving the source of truth an order field (`order`),
+which means rewriting F1 and breaks the premise of both predecessor implementations at once. Not adopted.
 
-### 9.3 なぜ文書全体ではないか
+### 9.3 Why not the whole document
 
-要件が「構造化テキストを**部分的に**アップロードする」（`README.md`）だからである。
-また旧Webビューアの方式（全体を読み直す、F10）は、ローカル 1 プロセス・単一閲覧者・LAN
-という前提の下でだけ成り立っていた。クラウド公開・複数閲覧者では前提が変わる。
+Because the requirement is to "upload structured text **partially**" (`README.md`).
+Also, the old web viewer's approach (reload everything, F10) held only under the premise of a single local process, a single viewer, and a LAN.
+With cloud publication and multiple viewers, the premise changes.
 
-### 9.4 なぜセグメントか
+### 9.4 Why a segment
 
-セグメントは先行実装で既に実在する単位である。`content/<ファイル名>.ts` が
-1 本の `defineBlocks` 配列を default export し、**ファイル名昇順が文書順のキー**になっている（F1）。
-つまりセグメントは、
+A segment is a unit that already exists in the predecessor implementations. `content/<file name>.ts`
+default-exports one `defineBlocks` array, and **the ascending order of file names is the document-order key** (F1).
+That is, a segment
 
-- **順序を持つ**（キーが文書順を決める）ので、挿入位置が一意に決まる。
-- **削除を表現できる**（キーを消す）。
-- **並べ替えを表現できる**（キーの並びを与える）。
-- ブロックより粗いので、1 回のアップロードが自己完結した塊になる。
+- **has an order** (the key determines document order), so the insertion position is uniquely determined.
+- **can express deletion** (remove the key).
+- **can express reordering** (give the order of keys).
+- is coarser than a block, so one upload is a self-contained chunk.
 
-これらを同時に満たす最小の単位である。
+It is the smallest unit that satisfies all of these at once.
 
-### 9.5 DDD 上の位置づけ
+### 9.5 Position in DDD terms
 
-| 問い | 答え |
+| Question | Answer |
 |---|---|
-| セグメントは entity か値オブジェクトか | **entity**。同一性は `(revisionId, key)`。キーが文書順の意味を持つので、内容が入れ替わっても同じセグメントであり続ける |
-| ブロックは何か | **集約内の entity**。同一性は `id` だが、独立したライフサイクルを持たない。セグメントの差し替えで丸ごと入れ替わる。ゆえに ER entity にせず（§5.7）、ブロック単体の CRUD API も持たない |
-| 集約の境界 | **文書 1 つ**（§5.1）。不変条件 I1–I3 が文書全体にかかるため |
-| トランザクション境界 | **文書 1 つ**。同一文書への同時アップロードは直列化する |
-| 不変条件をいつ検査するか | **セグメントを適用した結果の文書全体に対して**。個々のセグメント単体では I1–I3 を判定できない |
-| 保持するのは repository か gateway か | **repository**。文書・版・セグメントは自 domain が所有する entity であり、その CRUD と変更の pub/sub を担うため。[architecture-backend.md](./architecture-backend.md) が「判定基準は自 domain が所有する entity の CRUD（+ pub/sub）かであって、永続化されているかではない」「in-memory の read model でも repository である」と明記している。一方、PDF ビルダ（tectonic）のような外部プロセスは gateway |
+| Is a segment an entity or a value object? | **Entity**. Its identity is `(revisionId, key)`. Since the key carries the meaning of document order, it remains the same segment even if its contents are replaced |
+| What is a block? | **An entity within the aggregate**. Its identity is `id`, but it has no independent lifecycle. It is replaced wholesale when its segment is replaced. Hence it is not made an ER entity (§5.7), and there is no CRUD API for a single block |
+| Aggregate boundary | **One document** (§5.1). Because invariants I1–I3 apply to the whole document |
+| Transaction boundary | **One document**. Concurrent uploads to the same document are serialized |
+| When are invariants checked? | **Against the whole document resulting from applying the segments**. I1–I3 cannot be decided for an individual segment alone |
+| Is it held by a repository or a gateway? | **Repository**. Documents, revisions, and segments are entities owned by its own domain, and it handles their CRUD and pub/sub of changes. [architecture-backend.md](./architecture-backend.md) states explicitly that "the criterion is whether it is CRUD (+ pub/sub) of entities owned by its own domain, not whether it is persisted" and "an in-memory read model is also a repository". In contrast, an external process such as the PDF builder (tectonic) is a gateway |
 
-### 9.6 版（Revision）が必要な理由
+### 9.6 Why revisions are needed
 
-**必要である。** 理由は 2 つ。
+**They are needed.** There are two reasons.
 
-1. **中途半端な状態を見せないため。** セグメント単位で受け付けても、公開してよいのは
-   「適用結果が I1–I3 を満たすと確定した文書全体」だけである。この確定したスナップショットが版である。
-   検査に落ちたアップロードは版を作らず、**既に公開されている版は壊れない**。
-2. **後から来た閲覧者と既にいる閲覧者が同じ状態へ収束するため。** 全員が「現在の最新版番号」を
-   基準に取得するので、途中参加でも取りこぼしがあっても、最終的に同じ版に落ち着く。
+1. **To never show a half-finished state.** Even if uploads are accepted per segment, what may be published is only
+   "the whole document whose applied result has been settled as satisfying I1–I3". This settled snapshot is the revision.
+   An upload that fails the checks creates no revision, and **the already published revision is not broken**.
+2. **So that viewers who arrive later and viewers already present converge to the same state.** Everyone fetches based on
+   "the current latest revision number", so whether they join midway or miss something, they eventually settle on the same revision.
 
-### 9.7 配信のプロトコル
+### 9.7 Delivery protocol
 
-**差分は送らない。「版 N が公開された」という無効化通知だけを送り、取得はクライアントが行う。**
+**Diffs are not sent. Only an invalidation notice "revision N has been published" is sent, and the client does the fetching.**
 
-根拠:
+Rationale:
 
-- 差分を push すると、閲覧者ごとに現在版が違うため、欠落したイベントを回復するには
-  差分の履歴をサーバが保持しなければならない。保持すべき状態が増える＝エントロピーが増える。
-  無効化通知なら、サーバが持つのは「最新版番号」と「版ごとのセグメント別ハッシュ」だけで済む。
-- 通知の形は旧Webビューアの SSE `reload`（F10）と同型である。
-- 閲覧者は常に「ある版の文書全体」を見る。**版をまたいで混ざった状態を持たない**ので、
-  収束の判定が「自分の版 < 通知された版なら取り直す」だけで済む。
+- If diffs were pushed, since each viewer's current revision differs, recovering missed events would require
+  the server to keep a history of diffs. More state to keep = more entropy.
+  With invalidation notices, all the server holds is "the latest revision number" and "per-segment hashes for each revision".
+- The shape of the notice is isomorphic to the old web viewer's SSE `reload` (F10).
+- A viewer always sees "the whole document at some revision". **It never holds a state mixed across revisions**, so
+  the convergence decision is simply "if my revision < the notified revision, refetch".
 
-**取得の粒度はモデルの決定事項ではない。** 既定は文書全体の再取得（旧Webビューアと同じ）
-とする。マニフェストがセグメント別の内容ハッシュを持つので、
-「変わったセグメントだけ取る」差分 pull へ後から移せるが、これは帯域の最適化であって
-更新の単位（§9.1）も収束の保証（§9.6）も変えない。差分 pull にしても
-サーバが持つ状態は増えない（版ごとのハッシュだけ）ので、必要になった時点で入れる。
+**The fetch granularity is not a decision of the model.** The default is refetching the whole document (the same as the old web viewer).
+Since the manifest holds per-segment content hashes,
+it can later move to a differential pull that "fetches only the segments that changed", but that is a bandwidth optimization and
+changes neither the unit of update (§9.1) nor the convergence guarantee (§9.6). Even with differential pull,
+the state the server holds does not grow (only per-revision hashes), so it is introduced when it becomes necessary.
 
-**版番号は文字列でなく単調増加する数値**とする。§9.6 の収束保証が
-「自分の版 < 通知された版」という順序比較に依存しており、順序が型から読み取れる必要があるためである。
+**Revision numbers are monotonically increasing numbers, not strings.** This is because the convergence guarantee of §9.6
+depends on the ordering comparison "my revision < the notified revision", and the order must be readable from the type.
 
 ```typescript
 // domain-model/api-contract/live-site.ts
 
-export type RevisionNumber = number   // 1 始まり、単調増加
-export type SegmentKey = string       // 文書順のキー
+export type RevisionNumber = number   // starts at 1, monotonically increasing
+export type SegmentKey = string       // the document-order key
 
 export type DocumentManifest = {
   documentId: string
   revision: RevisionNumber
   publishedAt: string
-  /** 文書順に並ぶ。contentHash が変わったセグメントだけ取り直せばよい。 */
+  /** In document order. Only segments whose contentHash changed need to be refetched. */
   segments: readonly { key: SegmentKey; contentHash: string }[]
 }
 
-/** SSE で push するイベント。差分は含めない。 */
+/** Events pushed over SSE. They contain no diffs. */
 export type LiveEvent =
   | { type: 'revision-published'; documentId: string; revision: RevisionNumber }
   | { type: 'heartbeat' }
@@ -1057,42 +1056,42 @@ export type LiveEvent =
 
 ```mermaid
 sequenceDiagram
-  participant A as 著者
-  participant API as アップロード API
-  participant R as 文書 repository
-  participant S as 公開サイト
-  participant V1 as 閲覧者（接続中）
-  participant V2 as 閲覧者（後から参加）
+  participant A as Author
+  participant API as Upload API
+  participant R as Document repository
+  participant S as Live site
+  participant V1 as Viewer (connected)
+  participant V2 as Viewer (joins later)
 
-  A->>API: セグメント差し替え（baseRevision = N）
-  API->>R: 版 N へ適用 → 文書全体で I1-I3 を検査
-  alt 検査を通る
-    R-->>API: 版 N+1 を確定
-    R->>S: 版 N+1 が公開された（pub/sub）
+  A->>API: Replace segments (baseRevision = N)
+  API->>R: Apply to revision N → check I1-I3 on the whole document
+  alt Checks pass
+    R-->>API: Settle revision N+1
+    R->>S: Revision N+1 published (pub/sub)
     S-->>V1: LiveEvent revision-published (N+1)
-    V1->>S: マニフェスト取得 → 差のあるセグメントだけ取得
-  else 検査に落ちる
-    R-->>API: エラー（版は増えない。公開中は N のまま）
-    Note over S,V1: 閲覧者の画面は影響を受けない
+    V1->>S: Fetch manifest → fetch only the segments that differ
+  else Checks fail
+    R-->>API: Error (no new revision; N stays published)
+    Note over S,V1: The viewer's screen is unaffected
   end
-  V2->>S: 初回アクセス
-  S-->>V2: 最新版 = N+1 のマニフェスト → 全セグメント取得
-  Note over V1,V2: 両者とも版 N+1 へ収束する
+  V2->>S: First access
+  S-->>V2: Manifest of the latest revision = N+1 → fetch all segments
+  Note over V1,V2: Both converge to revision N+1
 ```
 
-### 9.8 アップロードの契約
+### 9.8 Upload contract
 
 ```typescript
 export type UploadSegmentsInput = {
   documentId: string
-  /** 楽観ロック。この版を基準にした更新であることを宣言する。 */
+  /** Optimistic lock. Declares that the update is based on this revision. */
   baseRevision: RevisionNumber
-  /** キーごとに全置換する（部分マージはしない。マージ規則を持たない分だけ選択肢が減る）。 */
+  /** Full replacement per key (no partial merge; having no merge rules means fewer choices). */
   upserts: readonly { key: SegmentKey; blocks: readonly Block[]; notes?: readonly Note[] }[]
   deletes: readonly SegmentKey[]
 }
 
-/** operation ごとに網羅する（error-handling-strategy.md §3）。 */
+/** Exhaustive per operation (error-handling-strategy.md §3). */
 export type UploadSegmentsError =
   | { code: 'document_not_found' }
   | { code: 'forbidden' }
@@ -1107,92 +1106,92 @@ export type UploadSegmentsError =
   | { code: 'internal_error' }
 ```
 
-複数ロケールを扱う入口は既存の単一ロケール契約を変更せず、`UploadLocalizedSegmentsInput` と
-`LocalizedDocumentManifest` を別に持つ。前者は `sourceLocale` / `locale` / `translatedFrom` /
-`translatedFromRevision` を、
-後者はそれに `availableLocales` を加える。受け入れ側は locale ごとのセグメントをまとめて
-ローカライゼーション検査へ渡す。構造ドリフト・翻訳元不整合・不正ロケールを通常のアップロード
-エラーへ曖昧に混ぜず、ローカライズ入口のエラーとして返す。
+The entry point that handles multiple locales does not change the existing single-locale contract, and holds `UploadLocalizedSegmentsInput` and
+`LocalizedDocumentManifest` separately. The former holds `sourceLocale` / `locale` / `translatedFrom` /
+`translatedFromRevision`,
+and the latter adds `availableLocales` to that. The accepting side passes the per-locale segments together to
+the localization check. Structural drift, translated-from inconsistencies, and invalid locales are not vaguely mixed into ordinary upload
+errors, but returned as errors of the localization entry point.
 
-`upserts` を**キー単位の全置換**にするのは、部分マージ規則を持たないためである
-（持つと「同じ結果を作る書き方」が複数生まれ、エントロピーが増える）。
+`upserts` is **full replacement per key** because there are no partial merge rules
+(having them would create multiple "ways of writing that produce the same result", increasing entropy).
 
 ---
 
-## 10. 依存方向と配置
+## 10. Dependency direction and placement
 
 ```
-domain-model/          ← 何にも依存しない（構造化テキストの型・解決済み文書の型・api-contract）
-codegen/               ← domain-model に依存（ラベル型・文書集約モジュール・CRUD 一式の生成）
+domain-model/          ← depends on nothing (types of structured text, types of the resolved document, api-contract)
+codegen/               ← depends on domain-model (generates label types, the document aggregation module, the CRUD set)
 backend/
-  document/            ← Context: 正本の受け入れ・検査・版の確定・出力生成
-  live-site/           ← Context: 配信（document へは gateway 経由）
+  document/            ← Context: accepting and checking the source of truth, settling revisions, output generation
+  live-site/           ← Context: delivery (reaches document through a gateway)
 frontend/
-  _shared/             ← domain-model に依存
-  web/                 ← domain-model, _shared に依存
-infra/                 ← Terraform（公開サイトのホスティング）
+  _shared/             ← depends on domain-model
+  web/                 ← depends on domain-model, _shared
+infra/                 ← Terraform (hosting the live site)
 ```
 
-逆方向・循環は禁止（[architecture-overview.md](./architecture-overview.md) §3）。
-加えて本プロジェクト固有の依存規則を 1 つ足す。
+Reverse direction and cycles are forbidden ([architecture-overview.md](./architecture-overview.md) §3).
+In addition, this project adds one dependency rule of its own.
 
-> **テーマは解決済み文書より前段の型に依存してはならない。**
-> `LatexTheme` / `WebTheme` / `BookTheme` から `Block` / `Node` / `Segment` を import しない。
-> これが §8 の「体裁は意味へ漏れない」を型で保証する箇所である。
+> **Themes must not depend on types upstream of the resolved document.**
+> `LatexTheme` / `WebTheme` / `BookTheme` do not import `Block` / `Node` / `Segment`.
+> This is where §8's "presentation does not leak into semantics" is guaranteed by types.
 
-`codegen/` が生成するものは、先行実装の `tools/generate-index.ts` に相当するもの
-（プロジェクトごとの `labels.generated.ts` / `document.generated.ts`）と、
-[architecture-overview.md](./architecture-overview.md) が定める CRUD 一式の両方である。
-前者は本プロジェクト固有の generator として `codegen/structured-text-index/` に置く。
+What `codegen/` generates is both the equivalent of the predecessor implementations' `tools/generate-index.ts`
+(each project's `labels.generated.ts` / `document.generated.ts`) and
+the CRUD set defined by [architecture-overview.md](./architecture-overview.md).
+The former is placed in `codegen/structured-text-index/` as a generator specific to this project.
 
 ---
 
-## 11. エラーの語彙
+## 11. Error vocabulary
 
-[error-handling-strategy.md](./error-handling-strategy.md) に従い、
-throw ではなく Result で伝搬し、operation ごとに code を網羅する。
-本ドキュメントで定義した operation は次の 4 つ。
+Following [error-handling-strategy.md](./error-handling-strategy.md),
+errors propagate as Results rather than throws, and codes are exhaustive per operation.
+The operations defined in this document are the following four.
 
-| operation | エラー型 |
+| operation | Error type |
 |---|---|
-| セグメントのアップロード | `UploadSegmentsError`（§9.8） |
-| 解決 | `ResolveError`（§5.5） |
-| 出力生成 | `EmitError`（未確定。少なくとも「テーマが表現できない要素があった」「PDF ビルドに失敗した」「版面外へ出た」「フォントに無い文字があった」を含む。最後の 2 つは `build-latex.ts` が実際に検査している） |
-| マニフェスト／断片の取得 | `GetManifestError` / `GetFragmentError` |
+| Uploading segments | `UploadSegmentsError` (§9.8) |
+| Resolution | `ResolveError` (§5.5) |
+| Output generation | `EmitError` (not yet settled. Includes at least "there was an element the theme cannot express", "the PDF build failed", "overflowed the text block", and "there was a character missing from the font". The last two are actually checked by `build-latex.ts`) |
+| Fetching the manifest / fragments | `GetManifestError` / `GetFragmentError` |
 
-`internal_error` が返るのは contract の設計漏れである（同ドキュメント §4）。
+If `internal_error` is returned, it is an omission in the contract design (that document, §4).
 
 ---
 
-## 12. 認可
+## 12. Authorization
 
-[authorization-strategy.md](./authorization-strategy.md) に従い、認可は 100% domain-model に置く。
-認可の主体は projected entity として定義する。
+Following [authorization-strategy.md](./authorization-strategy.md), authorization is placed 100% in domain-model.
+The subject of authorization is defined as a projected entity.
 
 ```typescript
 export const Requester = entity({
   name: 'Requester',
   columns: {
-    userId:     z.string().ref(User).nullable(),     // 所有判定の主体
-    accountId:  z.string().ref(Account).nullable(),  // 認証済み判定
-    operatorId: z.string().ref(Operator).nullable(), // 運営判定
+    userId:     z.string().ref(User).nullable(),     // the subject for ownership decisions
+    accountId:  z.string().ref(Account).nullable(),  // authenticated decision
+    operatorId: z.string().ref(Operator).nullable(), // operator decision
   },
 })
 ```
 
-policy（全 resource entity を明示するのが規約。action 省略は deny-by-default = admin のみ）:
+Policies (the convention is to list every resource entity explicitly; omitting an action means deny-by-default = admin only):
 
 ```typescript
 export const policies: ResourcePolicy[] = [
   { entity: 'User',     read: ['owner', 'admin'], create: ['public'], update: ['owner', 'admin'] },
   { entity: 'Account',  read: ['owner', 'admin'], create: ['authenticated'] },
   { entity: 'Operator', read: ['admin'] },
-  // 論点 C-2: 公開／限定を文書ごとに選ぶ。read は「公開設定 ∨ 所有者 ∨ 招待された閲覧者」。
+  // Open question C-2: public / restricted is chosen per document. read is "public setting ∨ owner ∨ invited viewer".
   { entity: 'Document', read: ['visibility:public', 'owner', 'invitee'], create: ['authenticated'], update: ['owner'], delete: ['owner'] },
   { entity: 'DocumentInvitation', read: ['owner-of-document', 'invitee'], create: ['owner-of-document'], delete: ['owner-of-document'] },
   { entity: 'DocumentLocale', read: ['via:Document'], create: ['owner-of-document'], update: ['owner-of-document'], delete: ['owner-of-document'] },
   { entity: 'Revision', read: ['via:DocumentLocale'], create: ['owner-of-document'] },
-  // Translation は source / translated revision の 2 経路を持つため、原文側を明示する。
+  // Translation has two paths, via the source and the translated revision, so the source side is made explicit.
   { entity: 'Translation', read: ['via:sourceRevision'], create: ['owner-of-source-document'], delete: ['owner-of-source-document'] },
   { entity: 'Segment',  read: ['via:DocumentLocale'], create: ['owner-of-document'], update: ['owner-of-document'], delete: ['owner-of-document'] },
   { entity: 'Theme',    read: ['owner', 'admin'], create: ['authenticated'], update: ['owner'], delete: ['owner'] },
@@ -1201,127 +1200,127 @@ export const policies: ResourcePolicy[] = [
 ]
 ```
 
-owner の解決は relation graph の FK パスで機械的に行う（同ドキュメント §4）。
-`Segment.revisionId → Revision.documentLocaleId → DocumentLocale.documentId → Document.ownerUserId → User`
-の多ホップになり、
-パスは一意なので resolver が解決できる。
+The owner is resolved mechanically via FK paths in the relation graph (that document, §4).
+It is the multi-hop path `Segment.revisionId → Revision.documentLocaleId → DocumentLocale.documentId → Document.ownerUserId → User`,
+and since the path is unique,
+the resolver can resolve it.
 
-**ただし `DocumentInvitation` は owner subject への FK パスが 2 本ある**
-（`documentId → Document.ownerUserId → User` と `inviteeUserId → User`）。
-認可戦略 §4.2 は「パスが一意でない entity はエラーにする」と定めているので、
-この entity については**経路を明示する**（上の `owner-of-document` / `invitee`）。
-これは設計上の曖昧さを deny-by-default で隠さないための明示である。
+**However, `DocumentInvitation` has two FK paths to the owner subject**
+(`documentId → Document.ownerUserId → User` and `inviteeUserId → User`).
+Authorization strategy §4.2 specifies that "an entity whose path is not unique is an error", so
+for this entity **the path is made explicit** (`owner-of-document` / `invitee` above).
+This is made explicit so as not to hide an ambiguity in the design behind deny-by-default.
 
-`Translation` も source / translated の Revision をともに参照するため owner subject への FK パスが
-2 本ある。翻訳先を差し替えて別文書へ紐づける権限を作らないため、policy は**原文側の経路**を
-`via:sourceRevision` として明示する。これにより `DocumentLocale` と `Translation` を CRUD entity に
-加えたことと「全 resource entity を policy に明示する」規約が一致する。
+`Translation` also has two FK paths to the owner subject, since it references both the source and the translated Revision.
+To avoid creating a permission to swap the translation target and attach it to another document, the policy makes **the source-side path** explicit
+as `via:sourceRevision`. With this, adding `DocumentLocale` and `Translation` as CRUD entities
+is consistent with the convention "list every resource entity explicitly in the policies".
 
-`read: ['visibility:public', …]` は論点 C-2 の確定（文書ごとに公開／限定を選べる）による。
-M1 が仮に置いていた「誰でも読める」は、未完成の原稿が全世界から読める状態を意味していた。
+`read: ['visibility:public', …]` follows from settling open question C-2 (public / restricted can be chosen per document).
+The provisional "anyone can read" that M1 had placed meant that unfinished manuscripts would be readable by the whole world.
 
 ---
 
-## 13. 依頼者の判断を要した論点（すべて確定済み）
+## 13. Questions that required the maintainer's decision (all settled)
 
-一次情報から一意に決まらず、依頼者の価値判断でしか決まらないものを挙げていた。
-**M2 着手時にすべて確定した。以下は確定内容と、確定によって何が決まったかである。**
-各論点の選択肢の比較（採らなかった案の帰結）は
-[design-notes/settled-questions.md](./design-notes/settled-questions.md) に退避してある。
+This listed the things that were not uniquely determined by primary sources and could only be decided by the maintainer's value judgment.
+**All were settled at the start of M2. Below are the settled contents and what the settlement determined.**
+The comparison of options for each open question (the consequences of the options not taken) has been moved to
+[design-notes/settled-questions.md](./design-notes/settled-questions.md).
 
-| 論点 | 確定 | モデルへの影響 |
+| Open question | Settled | Effect on the model |
 |---|---|---|
-| A: 書籍形式のコラムの出どころ | **A-3**: 書籍は「本体文書 + 解説文書」の 2 文書の合成として扱い、合成規則はレイアウトが持つ | I5 と §7.1 のどちらも壊れない。代わりに「文書の合成」がモデルに増える。M2 では `resolve` の `anchorPrefix` として現れる（合成時にアンカーが衝突しないため） |
-| B: Web テーマの差し替え範囲 | **B-2**: 閉じた役割ユニオンに限って型付きコンポーネントの差し替えを許す | 差し替え可能な箇所が型で列挙され、Props が解決済み文書の型で固定される。実装は M4 |
-| C: 公開サイトの公開範囲 | **C-2**: 文書ごとに公開／限定を選べ、限定時は招待された閲覧者のみ | `Document.visibility` と `DocumentInvitation` が entity に増え、read policy が OR になる（§12） |
-| D: 数式方言の縛り方 | **D-1**: LaTeX と KaTeX の共通部分集合を機械検査し、外れたら生成を落とす | コア型は変わらない（数式は今も LaTeX 文字列）。検査は生成段（M3）に置く |
-| E: 複数人の同時更新 | **E-1**: 書き手は単一。`baseRevision` による楽観ロックは型に残す | マージ規則を作らない。契約は §9.8 のまま。将来のゼミ形式への拡張は §16 |
-| 図表 | **語彙に `figure` ブロックと `image` ノードを足す** | §7.5 |
-| 正本の表現 | **宣言のまま（§7.1 を維持）。LaTeX は入力経路として受ける（将来）** | §7.5 の後半と §16 |
+| A: Where book-format sidebars come from | **A-3**: A book is treated as the composition of two documents, "main document + commentary document", and the composition rules are held by the layout | Neither I5 nor §7.1 breaks. Instead, "document composition" is added to the model. In M2 it appears as `anchorPrefix` of `resolve` (so that anchors do not collide on composition) |
+| B: Scope of web theme replacement | **B-2**: Typed component replacement is allowed only for a closed union of roles | The replaceable places are enumerated in types, and the Props are fixed by the types of the resolved document. Implemented in M4 |
+| C: Visibility scope of the live site | **C-2**: Public / restricted can be chosen per document; when restricted, only invited viewers | `Document.visibility` and `DocumentInvitation` are added as entities, and the read policy becomes an OR (§12) |
+| D: How to constrain the math dialect | **D-1**: Machine-check the common subset of LaTeX and KaTeX, and fail generation if anything falls outside it | The core types do not change (math is still LaTeX strings). The check is placed in the generation stage (M3) |
+| E: Concurrent updates by multiple people | **E-1**: A single writer. Optimistic locking via `baseRevision` remains in the types | No merge rules are created. The contract stays as in §9.8. Future extension to seminar style is in §16 |
+| Figures | **Add a `figure` block and an `image` node to the vocabulary** | §7.5 |
+| Representation of the source of truth | **Stays declarative (§7.1 is kept). LaTeX is accepted as an input path (future)** | The latter half of §7.5 and §16 |
 
-## 14. M2（入力契約の確定）の実装
+## 14. Implementation of M2 (settling the input contract)
 
-M2 で実装したものと、その置き場。**正本はコードであり、本ドキュメントは要約である。**
+What was implemented in M2, and where it lives. **The code is the source of truth; this document is a summary.**
 
-| 実装 | 置き場 | 対応する節 |
+| Implementation | Location | Corresponding section |
 |---|---|---|
-| 入力言語（L1）の型 | `domain-model/structured-text/{node,block}.ts` | §5.3.1 |
-| メタデータ拡張のファクトリ | `domain-model/structured-text/schema-factory.ts` | §5.4 |
-| 一意性の型ユーティリティ | `domain-model/structured-text/uniqueness.ts` | I1 |
-| 実行時検証（Zod・Result） | `domain-model/structured-text/validate.ts` | I4・未知フィールド |
-| 解決済み文書（L3）と `resolve` | `domain-model/resolved/` | §5.5 |
-| 配信・受け入れの契約 | `domain-model/api-contract/live-site.ts` | §6, §9 |
-| SSOT の entity と保存先 | `domain-model/entities/`, `codegen/config/storage.ts` | §5.7 |
-| ラベル型・文書集約モジュールの生成器 | `codegen/structured-text-index/` | §5.4 |
-| ER 定義の生成器 | `codegen/entity-definitions/` | §5.7 |
-| 利用例（生成器と型検査の実証対象） | `examples/minimal-document/` | — |
+| Types of the input language (L1) | `domain-model/structured-text/{node,block}.ts` | §5.3.1 |
+| Factory for metadata extension | `domain-model/structured-text/schema-factory.ts` | §5.4 |
+| Type utilities for uniqueness | `domain-model/structured-text/uniqueness.ts` | I1 |
+| Runtime validation (Zod, Result) | `domain-model/structured-text/validate.ts` | I4, unknown fields |
+| Resolved document (L3) and `resolve` | `domain-model/resolved/` | §5.5 |
+| Delivery and acceptance contracts | `domain-model/api-contract/live-site.ts` | §6, §9 |
+| SSOT entities and storage | `domain-model/entities/`, `codegen/config/storage.ts` | §5.7 |
+| Generator for label types and the document aggregation module | `codegen/structured-text-index/` | §5.4 |
+| Generator for ER definitions | `codegen/entity-definitions/` | §5.7 |
+| Usage example (the subject for demonstrating the generators and type checking) | `examples/minimal-document/` | — |
 
-検査は `npm run check` で一括して回る（ER 定義の鮮度 → 生成物の鮮度 → 型検査 → 依存方向 →
-単体テスト → 負テスト）。**負テストは「誤った入力で型検査が実際に落ちること」を 16 ケース×(正/誤) で
-確かめる。** 型で落ちるもの・落とせないものの切り分けと根拠は
-[type-coverage.md](./type-coverage.md) に記録した。
+The checks all run together with `npm run check` (freshness of ER definitions → freshness of generated files → type checking → dependency direction →
+unit tests → negative type tests). **The negative type tests confirm, over 16 cases × (correct / incorrect), that "type checking actually fails on incorrect input".**
+The separation of what types reject and what they cannot reject, and its rationale, are recorded in
+[type-coverage.md](./type-coverage.md).
 
-M2 の範囲外（次のマイルストーンで決めるもの）:
+Outside the scope of M2 (to be decided in later milestones):
 
-- テーマの型（§8.4）と数式部分集合の検査（D-1）… M3 / M4
-- 資産（画像ファイル）の受け入れと配信 … M5 / M7
-- 文書合成の規則（A-3 の合成そのもの）… M8。M2 では `anchorPrefix` として受け口だけ用意した
+- Theme types (§8.4) and the check of the math subset (D-1) … M3 / M4
+- Accepting and delivering assets (image files) … M5 / M7
+- Document composition rules (the composition itself of A-3) … M8. In M2 only the extension point was provided, as `anchorPrefix`
 
-## 16. 将来要求（設計がこれを排除しないことを保証する）
+## 16. Future requirements (guarantees that the design does not exclude them)
 
-いま実装しないが、**契約を壊さずに満たせることを設計で保証しておく**もの。
+Things not implemented now, for which **the design guarantees that they can be satisfied without breaking the contract**.
 
-### 16.1 ゼミ形式の共同執筆（編集権の受け渡し）
+### 16.1 Seminar-style co-authoring (handing over edit rights)
 
-複数の著者が 1 本の論文を書き上げるが、**同時に編集できるのは常に 1 人**とし、編集権を受け渡す。
+Multiple authors write one paper together, but **only one person can edit at any time**, and edit rights are handed over.
 
-現在の契約（E-1 の確定）は「基準版を宣言した、**キー単位の全置換**」であり、マージ規則を持たない。
-ここへ編集権を足すのは**加算だけ**で済む。
+The current contract (settled by E-1) is "**full replacement per key**, declaring a base revision", with no merge rules.
+Adding edit rights to this is **purely additive**.
 
-| 増えるもの | 変わらないもの |
+| What is added | What does not change |
 |---|---|
-| 文書の著者集合（多対多の関係） | アップロード入力の形（`UploadSegmentsInput`） |
-| 編集権（保持者は常に高々 1 人。期限を持つ） | 全置換という規則（マージ規則は依然として不要） |
-| アップロードのエラー 1 種（編集権を持っていない） | 楽観ロックの意味（`baseRevision`） |
+| The set of authors of a document (a many-to-many relation) | The shape of the upload input (`UploadSegmentsInput`) |
+| Edit rights (held by at most one person at any time; with an expiry) | The rule of full replacement (merge rules are still unnecessary) |
+| One kind of upload error (does not hold edit rights) | The meaning of the optimistic lock (`baseRevision`) |
 
-**マージが要らない理由**: 編集が編集権によって直列化されるので、衝突の解消が発生しない。
-すなわち **E-1 の「マージを作らない」という決定が、そのままゼミ形式の成立条件になっている**。
-楽観ロックは無駄にならず、「編集権を受け渡した後に、前の保持者が古い版を基準に投げてきた」場合の
-検出器として働く。
+**Why no merging is needed**: edits are serialized by edit rights, so conflict resolution never arises.
+That is, **E-1's decision "do not create merging" is itself the condition that makes the seminar style possible**.
+The optimistic lock is not wasted; it works as a detector for the case where "after edit rights were handed over, the previous holder
+submits based on an old revision".
 
-**排除しないために、いま守る制約**:
+**Constraints kept now so as not to exclude it**:
 
-1. 所有者を「文書に 1 人だけ」と型で固定しない。`Document.ownerUserId` は所有（課金・削除の主体）で
-   あって執筆者集合ではない。著者集合は後から別 entity として足せる。
-2. アップロードのエラーを閉じた union として持ち、code の追加が破壊的変更にならないようにする
-   （FE は code から文言へ写す規約なので、追加時に未対応の code がコンパイル時に見つかる）。
-3. アップロードの受け入れを「認可 → 検証 → 版の確定」の順に保つ。編集権の判定は認可の段に入るだけで、
-   検証と確定には触れない。
+1. Do not fix the owner in types as "only one per document". `Document.ownerUserId` is ownership (the subject of billing and deletion),
+   not the set of writers. The set of authors can be added later as a separate entity.
+2. Keep upload errors as a closed union, so that adding a code is not a breaking change
+   (by convention the FE maps codes to wording, so on addition any unhandled code is found at compile time).
+3. Keep the acceptance of uploads in the order "authorization → validation → settling the revision". The edit-rights decision only enters the authorization stage,
+   and does not touch validation or settling.
 
-### 16.2 LaTeX を入力経路として受ける
+### 16.2 Accepting LaTeX as an input path
 
-正本の表現は宣言のまま（§7.1）とし、**LaTeX は「入力の便宜」として受ける**。
-著者が LaTeX を貼ると、変換ツールがブロック／ノードへ落とす（執筆時の変換であって、
-レンダー時のパースではない）。既存 2 プロジェクトが Typst 原本から構造化テキストへ移行した経路と同じ形。
+The representation of the source of truth stays declarative (§7.1), and **LaTeX is accepted as "an input convenience"**.
+When the author pastes LaTeX, a conversion tool turns it into blocks / nodes (a conversion at writing time,
+not parsing at render time). This has the same shape as the path by which the two existing projects migrated from a Typst original to structured text.
 
-- 変換できない記法はその場でエラーになる（黙って落とさない）。
-- 正本に入った後は、型と不変条件がすべて効く。
-- **レンダー時に LaTeX をパースしない。** 出力ごとに解釈が揺れる経路を作らないため。
+- Notation that cannot be converted becomes an error on the spot (not silently dropped).
+- Once in the source of truth, all types and invariants apply.
+- **LaTeX is not parsed at render time.** So as not to create a path whose interpretation varies per output.
 
-## 15. 設計ノート
+## 15. Design notes
 
-各判断の詳細な根拠（能力の対照表・項目ごとの判定・候補の比較）は次に分けてある。
+The detailed rationale for each decision (capability comparison tables, per-item decisions, comparison of candidates) is split out into the following.
 
-| ノート | 対応する判断 |
+| Note | Corresponding decision |
 |---|---|
-| [design-notes/output-format-capabilities.md](./design-notes/output-format-capabilities.md) | §7（正本の寄せ先） |
-| [design-notes/customization-boundary.md](./design-notes/customization-boundary.md) | §8（カスタマイズの境界） |
-| [design-notes/incremental-update-unit.md](./design-notes/incremental-update-unit.md) | §9（更新の単位） |
+| [design-notes/output-format-capabilities.md](./design-notes/output-format-capabilities.md) | §7 (which way to lean the source of truth) |
+| [design-notes/customization-boundary.md](./design-notes/customization-boundary.md) | §8 (the boundary of customization) |
+| [design-notes/incremental-update-unit.md](./design-notes/incremental-update-unit.md) | §9 (the unit of update) |
 
-3 つのノートは独立に書かれ、いずれも本ドキュメントと同じ結論に達している
-（正本は意味だけを持つ／体裁は宣言と閉じたスロットに限って開く／アップロードはソースファイル単位で
-確定は文書全体・repository・無効化通知・版が必要）。
-用語だけ差があり、本ドキュメントを正とする。ノート側の「ソースファイル `SourceFile` / `path`」は
-本ドキュメントの「セグメント Segment / `key`」と同じものを指す
-（ホスティング環境ではファイルシステムを前提にできないため、本ドキュメントでは
-ファイル名に依存しない語を使う）。
+The three notes were written independently, and all reach the same conclusions as this document
+(the source of truth holds only semantics / presentation is opened only through declarations and closed slots / upload is per source file,
+settling is per whole document, a repository, invalidation notices, and revisions are needed).
+They differ only in terminology, and this document is authoritative. The notes' "source file `SourceFile` / `path`"
+refers to the same thing as this document's "segment Segment / `key`"
+(since a hosting environment cannot assume a file system, this document uses
+terms that do not depend on file names).

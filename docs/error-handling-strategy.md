@@ -1,110 +1,111 @@
-# ユーザーファーストなエラーハンドリング戦略
+# User-first error handling strategy
 
-## 根本思想
+## Core idea
 
-エラーとは「ユーザーの操作に影響がある事象」である。影響がないならそれはエラーではない。
+An error is "an event that affects the user's operation". If there is no effect, it is not an error.
 
-したがって：
+Therefore:
 
-- **伝える必要のないエラーは存在しない** — エラーが起きたなら、ユーザーに伝える
-- **サイレントキャッチは禁止** — `console.error` で終わるハンドリングは問題の先送りであり、禁止する
-- **fire-and-forget の失敗も同様** — cleanup 等の失敗がユーザーに影響するなら伝える。影響しないなら、その処理自体の設計を見直す
+- **There is no error that does not need to be communicated** — if an error occurred, tell the user
+- **Silent catches are forbidden** — handling that ends with `console.error` only postpones the problem, and is forbidden
+- **The same goes for fire-and-forget failures** — if the failure of cleanup or the like affects the user, communicate it. If it does not, reconsider the design of that processing itself
 
 ---
 
-## 原則
+## Principles
 
-### 1. Result型で伝搬する
+### 1. Propagate with a Result type
 
-全ての想定内エラーは Result 型（Discriminated Union）で表現し、呼び出し元に処理を強制する。
+Every expected error is represented with a Result type (Discriminated Union), forcing the caller to handle it.
 
 ```typescript
 type Result<T, E> = { success: true; data: T } | { success: false; error: E }
 ```
 
-throw による伝搬は使わない。Result 型により、エラーの存在が型システム上で可視化され、処理漏れがコンパイル時に検出される。
+Propagation by throw is not used. With the Result type, the existence of errors becomes visible in the type system, and missed handling is detected at compile time.
 
-### 2. try/catch は外界との境界のみ
+### 2. try/catch only at the boundary with the outside world
 
-try/catch が許容される場所は **外界との境界** に限定する。
+The places where try/catch is allowed are limited to **the boundary with the outside world**.
 
-- HTTPリクエスト受信（Handler）
-- 外部サービス呼び出し（Repository / Adapter）
-- ブラウザAPI（fetch, localStorage 等）
+- Receiving HTTP requests (Handler)
+- Calling external services (Repository / Adapter)
+- Browser APIs (fetch, localStorage, etc.)
 
-これらの境界で外部のエラーを捕捉し、Result 型に変換する。それ以外の層で try/catch が必要になる状況は、型の運用に誤りがあることを意味する。修正すべきは catch ではなく型定義である。
+At these boundaries, external errors are caught and converted into the Result type. A situation in which try/catch becomes necessary in any other layer means the types are being used wrongly. What needs fixing is not the catch but the type definitions.
 
-### 3. api-contract がエラーの共通語彙
+### 3. The api-contract is the shared vocabulary of errors
 
-BE と FE の間のエラー表現は api-contract で網羅的に定義する。
+The representation of errors between BE and FE is defined exhaustively in the api-contract.
 
-- **BE の責務**: エラーを分類し、contract で定義された code を返す
-- **FE の責務**: code からユーザー向けメッセージに変換する
-- **api-contract の責務**: 各 operation ごとのエラー code を discriminated union として定義する
+- **Responsibility of the BE**: Classify errors and return the codes defined in the contract
+- **Responsibility of the FE**: Convert codes into user-facing messages
+- **Responsibility of the api-contract**: Define the error codes for each operation as a discriminated union
 
 ```typescript
-// api-contract: operation ごとにエラーを網羅定義
+// api-contract: define errors exhaustively per operation
 type CreateResourceError =
   | { code: 'validation_error'; fields: Record<string, string> }
   | { code: 'already_exists' }
   | { code: 'internal_error' }
 
-// FE: 型で全 code への対応を強制
+// FE: force handling of every code through the type
 const messages: Record<CreateResourceError['code'], string> = {
-  validation_error: '入力内容を確認してください',
-  already_exists: 'すでに登録されています',
-  internal_error: '問題が発生しました。時間をおいて再度お試しください',
+  validation_error: 'Please check your input',
+  already_exists: 'This is already registered',
+  internal_error: 'Something went wrong. Please try again later',
 }
 ```
 
-### 4. internal_error は設計漏れ
+### 4. internal_error is a design omission
 
-`internal_error` は全 operation に必ず存在する。しかし、これが実際に返される状況は **contract の設計漏れ** を意味する。
+`internal_error` always exists for every operation. However, a situation in which it is actually returned means **an omission in the contract's design**.
 
-- 発生したら contract を拡充し、適切な error code を追加する
-- `internal_error` の発生頻度は、contract の成熟度の逆指標である
+- When it occurs, extend the contract and add an appropriate error code
+- The frequency of `internal_error` is an inverse indicator of the contract's maturity
 
-### 5. データバリデーションは Zod
+### 5. Data validation uses Zod
 
-ランタイムバリデーションには Zod の `safeParse` を使用し、結果を Result 型に変換する。`.parse()`（throw する方）は使わない。
+For runtime validation, use Zod's `safeParse` and convert the result into the Result type. Do not use `.parse()` (the one that throws).
 
 ---
 
-## 各レイヤーの責務
+## Responsibilities of each layer
 
 ### Backend
 
 ```
-外部サービス → Repository/Adapter → UseCase → Handler → Response
-                ここで try/catch      Result で伝搬   contract の code を返す
-                → Result に変換
+External service → Repository/Adapter → UseCase → Handler → Response
+                   try/catch here       Propagate   Return the contract's code
+                   → convert to Result  with Result
 ```
 
-- **Repository / Adapter**: 外部サービスのエラーを try/catch で捕捉し、Result 型に変換する。ドメイン層にインフラのエラー型を漏らさない
-- **UseCase**: Result 型を受け取り、ビジネスロジックに基づいてエラーを判定・伝搬する。try/catch は書かない
-- **Handler**: UseCase の Result を api-contract 準拠のレスポンスに変換する
+- **Repository / Adapter**: Catch errors from external services with try/catch and convert them into the Result type. Do not leak infrastructure error types into the domain layer
+- **UseCase**: Receive the Result type, and judge and propagate errors based on business logic. Do not write try/catch
+- **Handler**: Convert the UseCase's Result into a response that conforms to the api-contract
 
 ### Frontend
 
 ```
 Backend Response → api-crud/api-stream → entities hooks → page fetch → Page Component
-                   Result に変換          Result で伝搬    onError を     UI に表示
-                                                          必ず処理する
+                   Convert to Result     Propagate with   Always       Display in UI
+                                         Result           handle
+                                                          onError
 ```
 
-- **api-crud / api-stream（frontend/_shared）**: レスポンスを Result 型に変換する。外界との境界としての try/catch はここ
-- **entities hooks**: Result 型をそのまま伝搬する
-- **page fetch**: TanStack Query の `onError` を **必ず** ハンドルする。I/F として error state を page に公開する
-- **Page Component**: error state を受け取り、ユーザーに表示する
+- **api-crud / api-stream (frontend/_shared)**: Convert responses into the Result type. The try/catch as the boundary with the outside world is here
+- **entities hooks**: Propagate the Result type as-is
+- **page fetch**: **Always** handle TanStack Query's `onError`. Expose the error state to the page as the I/F
+- **Page Component**: Receive the error state and display it to the user
 
 ---
 
-## 禁止事項
+## Prohibitions
 
-| 禁止 | 理由 |
+| Prohibited | Reason |
 |------|------|
-| `.catch(() => {})` / `.catch(console.error)` | エラー情報の消失。問題の先送り |
-| 外界境界以外での try/catch | 型の運用ミスの隠蔽 |
-| `.parse()`（Zod） | throw するため。`.safeParse()` を使う |
-| onError ハンドラの省略（TanStack Query mutation） | ユーザーへのフィードバック漏れ |
-| api-contract に定義されていない error code の返却 | 共通語彙の破壊 |
+| `.catch(() => {})` / `.catch(console.error)` | Loss of error information. Postpones the problem |
+| try/catch anywhere other than the outside-world boundary | Hides misuse of types |
+| `.parse()` (Zod) | Because it throws. Use `.safeParse()` |
+| Omitting the onError handler (TanStack Query mutation) | Missing feedback to the user |
+| Returning an error code not defined in the api-contract | Breaks the shared vocabulary |

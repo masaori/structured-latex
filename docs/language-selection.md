@@ -1,46 +1,46 @@
-# 言語選択
+# Language selection
 
-## 基本原則
+## Basic principle
 
-**静的解析による型安全が担保されていない言語は使用しない。**
+**Do not use languages whose type safety is not guaranteed by static analysis.**
 
-実行前にコンパイラ / 型チェッカが型の整合性を検証できることを、言語選定の絶対条件とする。これは [プログラミング哲学](./programming-philosophy.md) の「エントロピー最小化」、および型システムによるエラーの可視化（[エラーハンドリング戦略](./error-handling-strategy.md)）を成立させる前提である。
+The ability of a compiler / type checker to verify type consistency before execution is an absolute requirement for choosing a language. This is a prerequisite for the "entropy minimization" of the [Programming philosophy](./programming-philosophy.md) and for making errors visible through the type system ([Error handling strategy](./error-handling-strategy.md)).
 
-ただしロケールの BCP 47 値域や、原文と翻訳の対応・構造一致は、外部入力ではいずれも単なる
-文字列／JSON である。静的型だけで表現できないこの境界は Zod と Result による実行時検査へ置き、
-型安全を理由に未検査の文字列を通さない。
+However, the BCP 47 value range of locales, and the correspondence and structural match between source text and translations, are
+all just strings / JSON when they arrive as external input. This boundary, which static types alone cannot express, is placed in
+runtime checks with Zod and Result; unchecked strings are not let through in the name of type safety.
 
-2026/06 時点での基本的な選択肢:
+Basic options as of 2026/06:
 
-| 言語 | 主な用途 |
+| Language | Main use |
 |---|---|
-| TypeScript | FE / BE API / フルスタック |
-| Go | BE / CLI / インフラ系ツール |
-| Rust | パフォーマンス・安全性が要求される領域 |
+| TypeScript | FE / BE API / full stack |
+| Go | BE / CLI / infrastructure tools |
+| Rust | Areas that demand performance and safety |
 
-> ゲーム等、上記の判断基準が当てはまらない領域は本ドキュメントのカバー範囲外とする。
+> Areas where the criteria above do not apply, such as games, are outside the scope of this document.
 
-## フロントエンド
+## Frontend
 
 ### Web
 
-**TypeScript + React 一択。**
+**TypeScript + React, no alternatives.**
 
-- デザインフレームワークはその時々の要件に応じて選定する。
-- 2026/06 時点では **Tailwind CSS + shadcn/ui** を選んでおけばよい。
+- The design framework is chosen according to the requirements at the time.
+- As of 2026/06, choosing **Tailwind CSS + shadcn/ui** is fine.
 
 ### Mobile
 
-**React Native を Expo を使用せずに（bare で）導入する。**
+**Adopt React Native without Expo (bare).**
 
-- Expo / EAS には依存しない。
-- 署名済み native build は React Native CLI / Xcode / Gradle ベースで構成する。
+- Do not depend on Expo / EAS.
+- Signed native builds are configured on top of the React Native CLI / Xcode / Gradle.
 
-## バックエンド (API)
+## Backend (API)
 
-**特に理由がなければ TypeScript + Node でよい。**
+**Unless there is a specific reason, TypeScript + Node is fine.**
 
-- どの言語を選ぶ場合でも、**大きな web フレームワークを導入しない**。
-- Fastify など軽量なルーティング / HTTP レイヤのみを導入し、ビジネスロジックはフレームワークから独立させる（[バックエンドアーキテクチャ](./architecture-backend.md) 参照）。
+- Whatever language you choose, **do not adopt a large web framework**.
+- Adopt only a lightweight routing / HTTP layer such as Fastify, and keep business logic independent of the framework (see [Backend architecture](./architecture-backend.md)).
 
-> インフラ / クラウドの選定は軸が異なるため、[インフラ](./infrastructure.md) で別途定める。
+> The choice of infrastructure / cloud is on a different axis and is defined separately in [Infrastructure](./infrastructure.md).

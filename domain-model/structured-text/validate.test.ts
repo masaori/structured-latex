@@ -6,20 +6,20 @@ import { createRuntimeSchema } from './validate.ts'
 
 const schema = createRuntimeSchema()
 
-test('正しいブロックはそのまま通る', () => {
+test('a valid block passes as is', () => {
   const result = schema.validateBlock(
     {
       id: 'b1',
       kind: 'theorem',
       labels: ['thm:a'],
-      statement: [{ type: 'paragraph', children: [{ type: 'text', value: '本文' }] }],
+      statement: [{ type: 'paragraph', children: [{ type: 'text', value: 'Body' }] }],
     },
     'fixture',
   )
   assert.equal(result.success, true)
 })
 
-test('未知のフィールドは拒否する（打ち間違いで中身が黙って捨てられるのを防ぐ）', () => {
+test('rejects unknown fields (prevents content from being silently discarded because of a typo)', () => {
   const result = schema.validateBlock(
     { id: 'b1', kind: 'theorem', labels: [], statement: [], proofs: [] },
     'fixture',
@@ -29,15 +29,15 @@ test('未知のフィールドは拒否する（打ち間違いで中身が黙�
   assert.match(result.success === false ? (result.error[0]?.message ?? '') : '', /proofs/)
 })
 
-test('見出しは本文を持てない', () => {
+test('a heading cannot have a body', () => {
   const result = schema.validateBlock(
-    { id: 'h1', kind: 'heading', level: 1, labels: [], title: { text: '章' }, statement: [] },
+    { id: 'h1', kind: 'heading', level: 1, labels: [], title: { text: 'Chapter' }, statement: [] },
     'fixture',
   )
   assert.equal(result.success, false)
 })
 
-test('タイトルは text か tex の少なくとも一方が必須', () => {
+test('a title requires at least one of text and tex', () => {
   const result = schema.validateBlock(
     { id: 'h1', kind: 'heading', level: 1, labels: [], title: {} },
     'fixture',
@@ -45,15 +45,15 @@ test('タイトルは text か tex の少なくとも一方が必須', () => {
   assert.equal(result.success, false)
 })
 
-test('見出しの level は 1..6', () => {
+test('heading level is 1..6', () => {
   const result = schema.validateBlock(
-    { id: 'h1', kind: 'heading', level: 7, labels: [], title: { text: '章' } },
+    { id: 'h1', kind: 'heading', level: 7, labels: [], title: { text: 'Chapter' } },
     'fixture',
   )
   assert.equal(result.success, false)
 })
 
-test('ノード種別は閉じている（語彙外は拒否）', () => {
+test('node kinds are closed (anything outside the vocabulary is rejected)', () => {
   const result = schema.validateBlock(
     { id: 'b1', kind: 'claim', labels: [], statement: [{ type: 'callout', value: 'x' }] },
     'fixture',
@@ -61,21 +61,21 @@ test('ノード種別は閉じている（語彙外は拒否）', () => {
   assert.equal(result.success, false)
 })
 
-test('図表ブロックと画像ノードを受け入れる', () => {
+test('accepts figure blocks and image nodes', () => {
   const result = schema.validateBlock(
     {
       id: 'f1',
       kind: 'figure',
       labels: ['fig:a'],
-      content: [{ type: 'image', assetKey: 'a.png', alt: '格子の図' }],
-      caption: [{ type: 'text', value: '格子' }],
+      content: [{ type: 'image', assetKey: 'a.png', alt: 'Diagram of the lattice' }],
+      caption: [{ type: 'text', value: 'Lattice' }],
     },
     'fixture',
   )
   assert.equal(result.success, true)
 })
 
-test('画像は alt が必須（テキストしか出せない文脈へ劣化できるようにするため）', () => {
+test('an image requires alt (so that it can degrade to a text-only context)', () => {
   const result = schema.validateBlock(
     {
       id: 'f1',
@@ -88,7 +88,7 @@ test('画像は alt が必須（テキストしか出せない文脈へ劣化で
   assert.equal(result.success, false)
 })
 
-test('引用ノードを受け入れる（note は任意）', () => {
+test('accepts citation nodes (note is optional)', () => {
   const result = schema.validateBlock(
     {
       id: 'b1',
@@ -104,7 +104,7 @@ test('引用ノードを受け入れる（note は任意）', () => {
   assert.equal(result.success, true)
 })
 
-test('引用ノードの keys は 1 件以上（引用先の無い引用は意味を持たない）', () => {
+test('a citation node has one or more keys (a citation without a cited work is meaningless)', () => {
   const result = schema.validateBlock(
     { id: 'b1', kind: 'claim', labels: [], statement: [{ type: 'cite', keys: [] }] },
     'fixture',
@@ -112,7 +112,7 @@ test('引用ノードの keys は 1 件以上（引用先の無い引用は意�
   assert.equal(result.success, false)
 })
 
-test('引用ノードの未知フィールドは拒否する（キー名の打ち間違いで引用が黙って消えるのを防ぐ）', () => {
+test('rejects unknown fields in a citation node (prevents a citation from silently disappearing because of a mistyped key name)', () => {
   const result = schema.validateBlock(
     { id: 'b1', kind: 'claim', labels: [], statement: [{ type: 'cite', key: ['Monsky1981'] }] },
     'fixture',
@@ -120,12 +120,12 @@ test('引用ノードの未知フィールドは拒否する（キー名の打�
   assert.equal(result.success, false)
 })
 
-test('ノートの targets は 1 件以上', () => {
+test('a note has one or more targets', () => {
   const result = schema.validateNote({ id: 'n1', targets: [], body: [] }, 'fixture')
   assert.equal(result.success, false)
 })
 
-test('宣言したメタデータのキーだけが許可キーに加わる', () => {
+test('only declared metadata keys are added to the allowed keys', () => {
   const withMeta = createRuntimeSchema<string, { habitat: string }, { habitat: z.ZodTypeAny }>({
     blockMeta: { habitat: z.enum(['countable', 'uncountable']) },
   })
@@ -136,7 +136,7 @@ test('宣言したメタデータのキーだけが許可キーに加わる', ()
     ).success,
     true,
   )
-  // 宣言していないキーは拒否される。
+  // An undeclared key is rejected.
   assert.equal(
     withMeta.validateBlock(
       { id: 'b1', kind: 'claim', labels: [], statement: [], habitatt: 'countable' },
@@ -144,7 +144,7 @@ test('宣言したメタデータのキーだけが許可キーに加わる', ()
     ).success,
     false,
   )
-  // 宣言した値域から外れた値も拒否される。
+  // A value outside the declared range is also rejected.
   assert.equal(
     withMeta.validateBlock(
       { id: 'b1', kind: 'claim', labels: [], statement: [], habitat: 'complex' },
@@ -154,7 +154,7 @@ test('宣言したメタデータのキーだけが許可キーに加わる', ()
   )
 })
 
-test('語彙を所有しない読み手は、未知のメタデータを落とさずに通せる', () => {
+test('a reader that does not own the vocabulary can pass unknown metadata through without dropping it', () => {
   const reader = createRuntimeSchema({ unknownBlockMeta: 'passthrough' })
   const block = {
     id: 'b1',
@@ -166,20 +166,20 @@ test('語彙を所有しない読み手は、未知のメタデータを落と�
   }
   const result = reader.validateBlock(block, 'fixture')
   assert.equal(result.success, true)
-  // **通すだけでなく、値を保つこと**が要件。strip されるとメタデータが黙って消える。
+  // The requirement is **not only to pass it through but to keep the values**. If stripped, the metadata silently disappears.
   assert.deepEqual(result.success ? result.data : null, block)
 
-  // 見出しと図表はメタデータを持てない設計なので、passthrough でも拒否したまま。
+  // Headings and figures are designed not to have metadata, so they stay rejected even under passthrough.
   assert.equal(
     reader.validateBlock(
-      { id: 'h1', kind: 'heading', level: 1, labels: [], title: { text: '章' }, habitat: 'x' },
+      { id: 'h1', kind: 'heading', level: 1, labels: [], title: { text: 'Chapter' }, habitat: 'x' },
       'fixture',
     ).success,
     false,
   )
 })
 
-test('身分（主定理 / サブ定理）は主張型だけが宣言できる', () => {
+test('only claim-like kinds can declare a standing (main theorem / sub-theorem)', () => {
   assert.equal(
     schema.validateBlock(
       { id: 'b1', kind: 'theorem', labels: [], statement: [], standing: 'mainTheorem' },
@@ -194,7 +194,7 @@ test('身分（主定理 / サブ定理）は主張型だけが宣言できる',
     ).success,
     false,
   )
-  // 語彙外の身分は拒否する（「重要」等の思いつきの値を入れさせない）。
+  // A standing outside the vocabulary is rejected (ad hoc values such as "important" are not allowed).
   assert.equal(
     schema.validateBlock(
       { id: 'b1', kind: 'claim', labels: [], statement: [], standing: 'important' },
@@ -204,8 +204,8 @@ test('身分（主定理 / サブ定理）は主張型だけが宣言できる',
   )
 })
 
-test('身分の宣言できる種別は、語彙を所有しない読み手でも守られる', () => {
-  // 未知のメタデータは通すが、`standing` は語彙に属するキーなので判断できる。
+test('the kinds that can declare a standing are enforced even for a reader that does not own the vocabulary', () => {
+  // Unknown metadata is passed through, but `standing` is a key belonging to the vocabulary, so it can be judged.
   const reader = createRuntimeSchema({ unknownBlockMeta: 'passthrough' })
   assert.equal(
     reader.validateBlock(
@@ -216,11 +216,11 @@ test('身分の宣言できる種別は、語彙を所有しない読み手で�
   )
 })
 
-test('節・要素グループ構造は主な定義を受け入れ、役割と中心種別の誤りを拒否する', () => {
+test('the section / element group structure accepts a main definition and rejects wrong roles and focus kinds', () => {
   const valid = schema.validateDocumentStructure({
     kind: 'documentStructure',
     sections: [{
-      kind: 'section', id: 'section', labels: [], title: { text: '節' }, children: [{
+      kind: 'section', id: 'section', labels: [], title: { text: 'Section' }, children: [{
         role: 'primary', element: {
           kind: 'elementGroup', id: 'main-definition',
           focus: { kind: 'definition', id: 'definition', labels: [], statement: [] },
@@ -233,7 +233,7 @@ test('節・要素グループ構造は主な定義を受け入れ、役割と�
   const invalid = schema.validateDocumentStructure({
     kind: 'documentStructure',
     sections: [{
-      kind: 'section', id: 'section', labels: [], title: { text: '節' }, children: [{
+      kind: 'section', id: 'section', labels: [], title: { text: 'Section' }, children: [{
         role: 'primary', element: {
           kind: 'elementGroup', id: 'bad-focus',
           focus: { kind: 'remark', id: 'remark', labels: [], statement: [] },
@@ -248,7 +248,7 @@ test('節・要素グループ構造は主な定義を受け入れ、役割と�
   assert.equal(invalid.error.some((issue) => issue.path.endsWith('.focus.kind')), true)
 })
 
-test('エラーは 1 件目で止めずに全件返す', () => {
+test('returns all errors instead of stopping at the first one', () => {
   const result = schema.validateBlocks(
     [
       { id: 'b1', kind: 'claim', labels: [], statement: [], oops: 1 },
@@ -269,20 +269,20 @@ const diagramFigure = (diagramNode: unknown) => ({
 
 const validDiagram = {
   type: 'diagram',
-  groups: [{ id: 'part', title: [{ type: 'text', value: '部' }] }],
+  groups: [{ id: 'part', title: [{ type: 'text', value: 'Part' }] }],
   boxes: [
     { id: 'a', title: [{ type: 'math', tex: 'V^{(+)}' }], group: 'part', column: 0, row: 0 },
-    { id: 'b', title: [{ type: 'text', value: '次の章' }], group: 'part', column: 0.5, row: 1 },
+    { id: 'b', title: [{ type: 'text', value: 'Next chapter' }], group: 'part', column: 0.5, row: 1 },
   ],
   edges: [{ from: 'a', to: 'b' }],
 }
 
-test('図式ノードを受け入れる（列は小数でもよい）', () => {
+test('accepts diagram nodes (a column may be fractional)', () => {
   const result = schema.validateBlock(diagramFigure(validDiagram), 'fixture')
   assert.equal(result.success, true)
 })
 
-test('図式の行は整数（矢印の向きに沿った順位）', () => {
+test('diagram rows are integers (ranks along the direction of the edges)', () => {
   const result = schema.validateBlock(
     diagramFigure({
       ...validDiagram,
@@ -293,7 +293,7 @@ test('図式の行は整数（矢印の向きに沿った順位）', () => {
   assert.equal(result.success, false)
 })
 
-test('図式の題には地の文と行中数式しか書けない', () => {
+test('only running text and inline math can be written in a diagram title', () => {
   const result = schema.validateBlock(
     diagramFigure({
       ...validDiagram,
@@ -304,11 +304,11 @@ test('図式の題には地の文と行中数式しか書けない', () => {
   assert.equal(result.success, false)
 })
 
-test('図式の中の参照と一意性の違反を、位置つきで全件返す', () => {
+test('returns all reference and uniqueness violations within a diagram, with positions', () => {
   const result = schema.validateBlock(
     diagramFigure({
       type: 'diagram',
-      groups: [{ id: 'part', title: [{ type: 'text', value: '部' }] }],
+      groups: [{ id: 'part', title: [{ type: 'text', value: 'Part' }] }],
       boxes: [
         { id: 'a', title: [{ type: 'text', value: 'a' }], group: 'missing', column: 0, row: 0 },
         { id: 'a', title: [{ type: 'text', value: 'a2' }], column: 0, row: 0 },
@@ -323,18 +323,18 @@ test('図式の中の参照と一意性の違反を、位置つきで全件返�
   )
   assert.equal(result.success, false)
   const messages = result.success === false ? result.error.map((issue) => `${issue.path} ${issue.message}`) : []
-  assert.ok(messages.some((message) => /箱の id が重複している: a/.test(message)))
-  assert.ok(messages.some((message) => /所属先の枠が宣言されていない: missing/.test(message)))
-  assert.ok(messages.some((message) => /同じ位置/.test(message)))
-  assert.ok(messages.some((message) => /content\.0\.edges\.0\.to .*矢印の先の箱が宣言されていない/.test(message)))
-  assert.ok(messages.some((message) => /上の行から下の行へ/.test(message)))
+  assert.ok(messages.some((message) => /duplicate box id: a/.test(message)))
+  assert.ok(messages.some((message) => /group of box a is not declared: missing/.test(message)))
+  assert.ok(messages.some((message) => /same position/.test(message)))
+  assert.ok(messages.some((message) => /content\.0\.edges\.0\.to .*the target box of the edge is not declared/.test(message)))
+  assert.ok(messages.some((message) => /from an upper row to a lower row/.test(message)))
 })
 
-test('箱を 1 つも持たない枠は拒否する', () => {
+test('rejects a group with no boxes', () => {
   const result = schema.validateBlock(
     diagramFigure({
       ...validDiagram,
-      groups: [...validDiagram.groups, { id: 'empty', title: [{ type: 'text', value: '空' }] }],
+      groups: [...validDiagram.groups, { id: 'empty', title: [{ type: 'text', value: 'Empty' }] }],
     }),
     'fixture',
   )

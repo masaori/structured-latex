@@ -1,8 +1,8 @@
 /**
- * 入力から解決済み文書までを通しで確かめる統合テスト。
+ * Integration test that checks the path from input to resolved document end to end.
  *
- * 単体テストは各段を個別に見るが、「著者が書いた実物を読み込み → 実行時検証 → 解決」という
- * 経路が繋がっていることは通しでしか確かめられない。対象は `examples/minimal-document/`。
+ * Unit tests look at each stage separately, but that the path "load what the author wrote, validate it at runtime, resolve it"
+ * is connected can only be checked end to end. The target is `examples/minimal-document/`.
  */
 
 import assert from 'node:assert/strict'
@@ -28,7 +28,7 @@ const loadSegments = async (): Promise<SegmentSnapshot[]> => {
   }))
 }
 
-test('著者が書いた実物が、実行時検証を通る', async () => {
+test('what the author wrote passes runtime validation', async () => {
   for (const { file, blocks } of await loadContentFiles(projectDir)) {
     const result = runtimeSchema.validateBlocks(blocks, file)
     assert.equal(result.success, true, JSON.stringify(result.success ? [] : result.error))
@@ -39,7 +39,7 @@ test('著者が書いた実物が、実行時検証を通る', async () => {
   }
 })
 
-test('実物が解決済み文書まで通り、採番と参照が確定する', async () => {
+test('the real input resolves to a resolved document, with numbering and references settled', async () => {
   const result = resolve(
     { documentId: 'minimal', revision: 1, segments: await loadSegments() },
     { numbering: DEFAULT_NUMBERING_POLICY, audience: 'publication' },
@@ -47,27 +47,27 @@ test('実物が解決済み文書まで通り、採番と参照が確定する',
   assert.equal(result.success, true, JSON.stringify(result.success ? '' : result.error))
   if (!result.success) return
 
-  // 文書順（セグメントのキー昇順 × 配列順）と採番。
+  // Document order (ascending segment key × array order) and numbering.
   assert.deepEqual(
     result.data.blocks.map((block) => `${block.kind}:${block.number?.display ?? '-'}`),
     ['heading:1', 'definition:1.1', 'heading:2', 'theorem:2.1', 'figure:2.1'],
   )
 
-  // 図表は定理型と別カウンタなので、同じ「2.1」でも衝突ではない。
+  // Figures use a counter separate from theorem-like blocks, so the same "2.1" is not a collision.
   const figure = result.data.blocks.find((block) => block.kind === 'figure')
   assert.equal(figure?.kind === 'figure' && figure.caption !== null, true)
 
-  // 出版ターゲットではノートが配置されない（I5）。
+  // In the publication target, notes are not placed (I5).
   assert.deepEqual(result.data.notesByBlockId, {})
 
-  // 目次は見出しだけ。
+  // The outline contains headings only.
   assert.deepEqual(
     result.data.outline.map((entry) => entry.blockId),
     ['intro_heading', 'main_heading'],
   )
 })
 
-test('working では同じ入力からノートが配置される', async () => {
+test('in working, notes are placed from the same input', async () => {
   const result = resolve(
     { documentId: 'minimal', revision: 1, segments: await loadSegments() },
     { numbering: DEFAULT_NUMBERING_POLICY, audience: 'working' },

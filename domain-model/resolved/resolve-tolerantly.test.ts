@@ -1,12 +1,12 @@
 /**
- * 寛容な解決（`resolveTolerantly`）の単体テスト。
+ * Unit tests for tolerant resolution (`resolveTolerantly`).
  *
- * 見るべき性質は 2 つ:
- *   1. **壊れていても文書を返す**（執筆支援画面が落ちないための条件）
- *   2. **壊れた事実を捨てない**（未解決参照は本文にノードとして残り、迷子ノートも残る）
+ * There are two properties to check:
+ *   1. **It returns the document even when broken** (the condition for the writing-support screen not to crash)
+ *   2. **It does not discard the fact of breakage** (unresolved references stay in the body as nodes, and orphan notes stay too)
  *
- * 厳格な `resolve` が同じ入力でエラーになることも併せて確かめる
- * （両者が同じ実装を通っており、振る舞いの差が「畳み方」だけであることの担保）。
+ * It also verifies that strict `resolve` returns an error for the same input
+ * (a guarantee that both go through the same implementation and differ only in "how they fold" the result).
  */
 
 import assert from 'node:assert/strict'
@@ -32,12 +32,12 @@ const snapshot = (segments: RevisionSnapshot['segments']): RevisionSnapshot => (
 
 const working = { numbering: DEFAULT_NUMBERING_POLICY, audience: 'working' as const }
 
-test('未解決参照は本文から消えず unresolvedRef ノードとして残り、診断にも出る', () => {
+test('an unresolved reference is not removed from the body; it stays as an unresolvedRef node and also appears in diagnostics', () => {
   const revision = snapshot([
     {
       key: '001',
       blocks: [
-        claim('a', ['c:1'], [paragraph([{ type: 'ref', target: 'c:missing', label: '例の補題' }])]),
+        claim('a', ['c:1'], [paragraph([{ type: 'ref', target: 'c:missing', label: 'the lemma' }])]),
       ],
     },
   ])
@@ -52,13 +52,13 @@ test('未解決参照は本文から消えず unresolvedRef ノードとして�
     type: 'unresolvedRef',
     target: 'c:missing',
     fromBlockId: 'a',
-    overrideText: '例の補題',
+    overrideText: 'the lemma',
   })
   assert.deepEqual(diagnostics, [
     { code: 'unresolved_reference', fromBlockId: 'a', target: 'c:missing' },
   ])
 
-  // 同じ入力を厳格に解決するとエラーになる（出版物には出さない）。
+  // Resolving the same input strictly yields an error (it is not output to publications).
   assert.deepEqual(resolve(revision, working), {
     success: false,
     error: {
@@ -68,8 +68,8 @@ test('未解決参照は本文から消えず unresolvedRef ノードとして�
   })
 })
 
-test('迷子ノートは捨てられず orphanNotes に解決済みで残る（targets も分かる）', () => {
-  const note: Note = { id: 'n1', targets: ['c:missing'], body: [text('補足')] }
+test('an orphan note is not discarded but stays resolved in orphanNotes (its targets are known too)', () => {
+  const note: Note = { id: 'n1', targets: ['c:missing'], body: [text('Supplement')] }
   const revision = snapshot([{ key: '001', blocks: [claim('a', ['c:1'])], notes: [note] }])
 
   const { document, orphanNotes, diagnostics } = resolveTolerantly(revision, working)
@@ -78,7 +78,7 @@ test('迷子ノートは捨てられず orphanNotes に解決済みで残る（t
   assert.equal(orphanNotes.length, 1)
   assert.equal(orphanNotes[0]?.noteId, 'n1')
   assert.deepEqual(orphanNotes[0]?.targets, ['c:missing'])
-  assert.deepEqual(orphanNotes[0]?.body, [{ type: 'text', value: '補足' }])
+  assert.deepEqual(orphanNotes[0]?.body, [{ type: 'text', value: 'Supplement' }])
   assert.deepEqual(diagnostics, [
     { code: 'orphan_note', noteId: 'n1', targets: ['c:missing'] },
   ])
@@ -89,7 +89,7 @@ test('迷子ノートは捨てられず orphanNotes に解決済みで残る（t
   })
 })
 
-test('紐づけ先が解決できるノートは、迷子ノートが同居していても配置される', () => {
+test('a note whose targets resolve is placed even when an orphan note is present', () => {
   const good: Note = { id: 'n-good', targets: ['c:1'], body: [] }
   const orphan: Note = { id: 'n-orphan', targets: ['c:missing'], body: [] }
   const { document, orphanNotes } = resolveTolerantly(
@@ -107,14 +107,14 @@ test('紐づけ先が解決できるノートは、迷子ノートが同居し�
   )
 })
 
-test('空文書でも文書を返す（ブロック 0 件 + 診断）', () => {
+test('returns a document even for an empty document (0 blocks + diagnostics)', () => {
   const { document, diagnostics } = resolveTolerantly(snapshot([]), working)
   assert.deepEqual(document.blocks, [])
   assert.deepEqual(document.outline, [])
   assert.deepEqual(diagnostics, [{ code: 'empty_document' }])
 })
 
-test('id・ラベル・セグメントキーの重複でも解決を止めず、重複の事実を診断に残す', () => {
+test('duplicate ids, labels, and segment keys do not stop resolution, and the duplication is recorded in diagnostics', () => {
   const { document, diagnostics } = resolveTolerantly(
     snapshot([
       { key: 'dup', blocks: [claim('same', ['l:dup'])] },
@@ -123,7 +123,7 @@ test('id・ラベル・セグメントキーの重複でも解決を止めず、
     working,
   )
 
-  // 2 件とも文書に残る（黙って捨てない）。
+  // Both stay in the document (not silently discarded).
   assert.deepEqual(
     document.blocks.map((block) => block.blockId),
     ['same', 'same'],
@@ -135,7 +135,7 @@ test('id・ラベル・セグメントキーの重複でも解決を止めず、
   ])
 })
 
-test('壊れていなければ、寛容な解決の文書は厳格な解決の文書と同一である', () => {
+test('when nothing is broken, the document from tolerant resolution is identical to the one from strict resolution', () => {
   const revision = snapshot([
     {
       key: '001',
@@ -145,13 +145,13 @@ test('壊れていなければ、寛容な解決の文書は厳格な解決の�
           kind: 'heading',
           level: 1,
           labels: ['sec:1'],
-          title: { text: '第1章' },
+          title: { text: 'Chapter 1' },
           origin: { path: '000_intro.ts', ordinal: 1 },
         },
         claim('a', ['c:1'], [paragraph([{ type: 'ref', target: 'c:2' }])]),
         claim('b', ['c:2']),
       ],
-      notes: [{ id: 'n1', targets: ['c:1'], body: [text('補足')] }],
+      notes: [{ id: 'n1', targets: ['c:1'], body: [text('Supplement')] }],
     },
   ])
 
@@ -164,7 +164,7 @@ test('壊れていなければ、寛容な解決の文書は厳格な解決の�
   assert.deepEqual(tolerant.orphanNotes, [])
 })
 
-test('解決済みブロックは由来（labels / origin）を運ぶ（画面に出すため。体裁には使わない）', () => {
+test('resolved blocks carry provenance (labels / origin) (for display on screen; not used for presentation)', () => {
   const { document } = resolveTolerantly(
     snapshot([
       {

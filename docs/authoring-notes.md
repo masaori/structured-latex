@@ -1,94 +1,94 @@
-# 書き方の注意（利用側が踏む落とし穴と、その避け方）
+# Authoring notes (pitfalls consumers run into, and how to avoid them)
 
-このシステムを使って文書を書くとき、また文書を機械的に書き換えるときに、実際に踏んだ
-落とし穴と、その回避手順をここに集める。**設計判断ではなく、利用側の手順の正本**である
-（設計の根拠は [domain-model.md](domain-model.md)、型と実行時検査の切り分けは
-[type-coverage.md](type-coverage.md)）。
+This collects the pitfalls actually encountered when writing documents with this system, and when
+rewriting documents mechanically, together with the procedures for avoiding them. **This is not a design decision; it is the source of truth
+for procedures on the consumer side** (the rationale for the design is in [domain-model.md](domain-model.md), and the division between types and runtime checks is in
+[type-coverage.md](type-coverage.md)).
 
-各項目には、**どこで踏んだか（プロジェクトと日付）**を残す。再発したときに、同じ話か
-別の話かを判定できるようにするためである。
+Each item records **where it was encountered (project and date)**. This is so that, if it recurs, one can tell
+whether it is the same issue or a different one.
 
-## 大きな文書は、章ごとに型を確定させる
+## Fix the types of a large document chapter by chapter
 
-**症状。** 本文全体を 1 つのリテラルとして `defineDocumentStructure` に渡すと、TypeScript が
-構造の比較を最後までやりきれず、**実在しない不一致**を報告する。典型的には、グループの
-`beforeFocus` 配列の 2 番目の要素が 1 番目の要素の型に一致しない、という成り立ちようのない
-エラーになる（配列の要素型が先頭要素の型に固定されたかのように振る舞う）。
+**Symptom.** If the whole body is passed to `defineDocumentStructure` as a single literal, TypeScript cannot
+finish comparing the structure and reports **a mismatch that does not exist**. Typically it becomes an
+impossible error saying that the second element of a group's `beforeFocus` array does not match
+the type of the first element (it behaves as if the element type of the array were fixed to the type of the first element).
 
-**判別のしかた。** 章ごとに切り出して 1 章ずつ型検査すると、どの章も 0 件で通る。
-まとめたときだけ落ちるなら、この症状である。入力そのものは正しい。
+**How to tell.** If you cut out each chapter and type-check one chapter at a time, every chapter passes with 0 errors.
+If it fails only when they are put together, it is this symptom. The input itself is correct.
 
-**避け方。** 章 1 つを `defineSection(...)` に渡して型を確定させ、`content/*.ts` の
-default export はその**章の配列**にする。生成器は構造を直接読み、型検査では
-`BlocksOfSections` が同じ順序のタプルへ平坦化するので、大域的な ID・ラベルの一意性検査は
-そのまま効く。
+**How to avoid it.** Pass one chapter to `defineSection(...)` to fix its type, and make the
+default export of `content/*.ts` the **array of chapters**. The generator reads the structure directly, and in type checking
+`BlocksOfSections` flattens it into a tuple in the same order, so the global uniqueness checks on IDs and labels
+still work.
 
-**やってはいけないこと。** 章ごとに確定させたあと、それらを `defineDocumentStructure` で
-束ね直すこと。束ね直した時点で文書全体が 1 つのリテラルとして再比較され、同じ症状が出る。
-束ねるのは読み込み側（生成器・出力器）の仕事である。
+**What not to do.** After fixing the types chapter by chapter, bundle them again with `defineDocumentStructure`.
+As soon as they are bundled again, the whole document is compared once more as a single literal, and the same symptom appears.
+Bundling is the job of the reading side (generators and renderers).
 
-- 踏んだ場所: `exact-solution-of-2d-ising-model-lambda`（本文 567 ブロック）、2026-08-22
+- Encountered in: `exact-solution-of-2d-ising-model-lambda` (body of 567 blocks), 2026-08-22
 
-## default export をタプルのままにする
+## Keep the default export as a tuple
 
-`BlocksOfSections` / `BlocksOfDocumentStructure` がブロック ID・ラベルの一意性を検査できるのは、
-default export が**タプル型**のときだけである。配列型（`Section[]`）に広がると、平坦化の結果が
-空タプルになり、「生成済みラベルと本文が一致すること」の検査が黙って通ってしまう。
+`BlocksOfSections` / `BlocksOfDocumentStructure` can check the uniqueness of block IDs and labels only when
+the default export has a **tuple type**. If it widens to an array type (`Section[]`), the flattened result
+becomes an empty tuple, and the check "the generated labels match the body" silently passes.
 
-したがって、章定数を並べた配列には `as const` を付ける。また、`content/*.ts` の中で
-`compileDocumentStructure` を呼んで**その結果を default export しない**（結果は配列型なので
-同じ理由で検査が効かなくなる）。
+Therefore, put `as const` on the array that lists the chapter constants. Also, do not call
+`compileDocumentStructure` inside `content/*.ts` and **default-export its result** (the result has an array type, so
+the check stops working for the same reason).
 
-- 踏んだ場所: 同上
+- Encountered in: same as above
 
-## ブロックを名前付き定数へ切り出さない
+## Do not extract blocks into named constants
 
-ブロックのリテラルを `const d1 = { ... }` のように切り出すと、`paragraph([...])` などの
-ノード構築子が**文脈型を失う**。ラベルのユニオン型が伝わらず `ParagraphNode<string>` になり、
-そのブロックを木へ入れた時点で型エラーになる。ブロックは木の中に直接書くか、
-`defineElementGroup` / `defineSection` を通して文脈型を与える。
+If a block literal is extracted as in `const d1 = { ... }`, node constructors such as `paragraph([...])`
+**lose their contextual type**. The union type of labels is not propagated, the node becomes `ParagraphNode<string>`, and
+a type error occurs as soon as the block is put into the tree. Write blocks directly inside the tree, or give them a contextual type through
+`defineElementGroup` / `defineSection`.
 
-- 踏んだ場所: 同上
+- Encountered in: same as above
 
-## 木を機械的に書き換えるときは、テンプレートリテラルの中の行に触れない
+## When rewriting the tree mechanically, do not touch the lines inside template literals
 
-**症状。** 字下げを揃えるために各行の行頭を削る処理を書くと、複数行にまたがる
-`` String.raw`...` `` の**中の行**まで削ってしまう。数式の行頭にある `\begin{cases}` が
-`egin{cases}` に、`\kappa` が `appa` になる。**バックスラッシュが消えるだけなので、
-見た目ではまず気付かない。**
+**Symptom.** If you write processing that strips the beginning of each line to align indentation, it also strips the **lines inside** a multi-line
+`` String.raw`...` ``. A `\begin{cases}` at the start of a math line becomes
+`egin{cases}`, and `\kappa` becomes `appa`. **Since only the backslash disappears,
+you will almost never notice it by eye.**
 
-**避け方。** 行を書き換える処理では、バックティックの開閉を数えてテンプレートリテラルの
-内側かどうかを判定し、内側の行は 1 文字も変更しない。
+**How to avoid it.** In processing that rewrites lines, count the opening and closing backticks to determine whether a line is inside a template literal,
+and do not change a single character of lines inside one.
 
-**確認のしかた。** 書き換えの前後で、ソース中の `` String.raw`...` `` の中身を全件取り出して
-突き合わせる。件数と内容が完全に一致することを確認してから次へ進む。数式は目視では
-検査できないので、この突き合わせを省略しない。
+**How to check.** Before and after the rewrite, extract the contents of every `` String.raw`...` `` in the source and
+compare them. Confirm that the count and the contents match exactly before moving on. Math cannot be
+inspected visually, so do not skip this comparison.
 
-- 踏んだ場所: 同上（13036 件の数式のうち数十件を壊し、突き合わせで検出した）
+- Encountered in: same as above (broke several dozen of 13036 formulas; detected by the comparison)
 
-## 記号を増やす前に、その記号が空いているか調べる
+## Before adding a symbol, check that the symbol is free
 
-1 つの記号は 1 つの意味に固定する規律を守るには、**新しい記号を導入する前に、その文字が
-文書のどこかで既に使われていないかを調べる**必要がある。実際に、列ベクトルの全体と
-格子の頂点集合が、どちらも $V_L$ という同じ記号を持っていた事故がある。
+To keep the discipline of fixing one symbol to one meaning, **before introducing a new symbol, you must check whether that character is
+already used somewhere in the document**. There has actually been an accident in which the set of all column vectors and
+the vertex set of the lattice both had the same symbol $V_L$.
 
-調べ方は、ソース中の `` String.raw`...` `` の中身だけを取り出し、その文字が
-独立したトークンとして現れる箇所を数えることである（散文やコメントを一緒に検索すると
-`String.raw` 自体の `R` のような偽陽性で埋まる）。
+The way to check is to extract only the contents of `` String.raw`...` `` in the source and count the places where the character
+appears as an independent token (if prose and comments are searched together, the results are flooded with false positives
+such as the `R` in `String.raw` itself).
 
-- 踏んだ場所: 同上（$V_L$ の衝突。添字集合を一般化する際に解消した）
+- Encountered in: same as above (the $V_L$ collision; resolved when generalizing the index set)
 
-## 数式中の変数名を機械的に置き換えたら、直前の制御綴と癒着していないか調べる
+## After mechanically replacing a variable name in math, check that it has not fused with a preceding control sequence
 
-**症状。** `\tau` を `u` へ一括で置き換えると、`\ne\tau` が `\neu` になる。TeX から見ると
-これは「未定義の制御綴 `\neu`」であり、**組版の段階で初めて落ちる**。構造化テキストの検査は
-数式の中身を TeX として解釈しないので、ここでは捕まらない。
+**Symptom.** Replacing `\tau` with `u` in bulk turns `\ne\tau` into `\neu`. To TeX,
+this is "the undefined control sequence `\neu`", and it **fails only at the typesetting stage**. The structured text checks
+do not interpret the contents of math as TeX, so it is not caught there.
 
-**避け方。** 置き換えたあと、変更した範囲で `\<英字の並び><新しい変数名>` の形を検索し、
-現れた制御綴が実在するものかを確かめる。癒着していたら空白を 1 つ入れる（`\ne u`）。
-置き換える変数名がバックスラッシュで始まらない場合（`R_L` → `\mathcal{J}` など）は
-この問題は起きない。**バックスラッシュで始まる名前を、始まらない名前へ変えるときだけ**起きる。
+**How to avoid it.** After the replacement, search the changed range for the form `\<sequence of letters><new variable name>`, and
+confirm that each control sequence that appears actually exists. If it has fused, insert one space (`\ne u`).
+When the variable name being replaced does not start with a backslash (`R_L` → `\mathcal{J}`, etc.),
+this problem does not occur. It occurs **only when changing a name that starts with a backslash to a name that does not**.
 
-**確認のしかた。** PDF を実際に組む。構造化テキストの検査と型検査だけでは検出できない。
+**How to check.** Actually typeset the PDF. It cannot be detected by the structured text checks and type checking alone.
 
-- 踏んだ場所: `exact-solution-of-2d-ising-model-lambda`、2026-08-22（13 箇所）
+- Encountered in: `exact-solution-of-2d-ising-model-lambda`, 2026-08-22 (13 places)

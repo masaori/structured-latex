@@ -2,36 +2,37 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { primaryElementEntriesOf, renderPrimaryElementsLead } from './primary-elements.ts'
+import { DEFAULT_UI_TEXT } from './ui-text.ts'
 import { compileDocumentStructure } from '../../domain-model/structured-text/document-structure.ts'
 
-test('主要要素が無い節では案内を出さない', () => {
+test('a section without primary elements gets no guide', () => {
   assert.equal(renderPrimaryElementsLead([]), '')
 })
 
-test('主な定義と主定理を別の意味見出しで同じ節の案内へ出す', () => {
+test('main definitions and main theorems go into the same section guide under separate semantic headings', () => {
   const html = renderPrimaryElementsLead([
-    { anchor: 'definition', kind: 'definition', text: '定義 2.1（転送行列）' },
-    { anchor: 'theorem', kind: 'theorem', text: '定理 2.4（トレース表示）' },
+    { anchor: 'definition', kind: 'definition', text: 'Definition 2.1 (Transfer matrix)' },
+    { anchor: 'theorem', kind: 'theorem', text: 'Theorem 2.4 (Trace representation)' },
   ])
-  assert.match(html, /この節の主な定義/)
+  assert.match(html, /Main definitions in this section/)
   assert.match(html, /href="#definition"/)
-  assert.match(html, /この節の主定理・主張/)
+  assert.match(html, /Main theorems and claims in this section/)
   assert.match(html, /href="#theorem"/)
 })
 
-test('主張だけの節では空の定義見出しを出さない', () => {
+test('a section with only claims gets no empty definitions heading', () => {
   const html = renderPrimaryElementsLead([
-    { anchor: 'claim', kind: 'claim', text: '主張 3.2（補題）' },
+    { anchor: 'claim', kind: 'claim', text: 'Claim 3.2 (Lemma)' },
   ])
-  assert.doesNotMatch(html, /この節の主な定義/)
-  assert.match(html, /この節の主定理・主張/)
+  assert.doesNotMatch(html, /Main definitions in this section/)
+  assert.match(html, /Main theorems and claims in this section/)
 })
 
-test('主要要素は明示された節所属とグループの中心から取得する', () => {
+test('primary elements are taken from explicit section membership and the focus of each group', () => {
   const compiled = compileDocumentStructure({
     kind: 'documentStructure',
     sections: [{
-      kind: 'section', id: 'section', labels: [], title: { text: '節' }, children: [
+      kind: 'section', id: 'section', labels: [], title: { text: 'Section' }, children: [
         { role: 'primary', element: {
           kind: 'elementGroup', id: 'primary-definition',
           focus: { kind: 'definition', id: 'definition', labels: [], statement: [] },
@@ -49,4 +50,14 @@ test('主要要素は明示された節所属とグループの中心から取�
     primaryElementEntriesOf(compiled.data, 'section', (block) => block.id),
     [{ anchor: 'definition', kind: 'definition', text: 'definition' }],
   )
+})
+
+test('the guide titles follow the given UI text', () => {
+  const html = renderPrimaryElementsLead(
+    [{ anchor: 'definition', kind: 'definition', text: 'D' }, { anchor: 'theorem', kind: 'theorem', text: 'T' }],
+    DEFAULT_UI_TEXT.ja,
+  )
+  assert.match(html, new RegExp(`aria-label="${DEFAULT_UI_TEXT.ja.primaryElementsOfSection}"`))
+  assert.match(html, new RegExp(DEFAULT_UI_TEXT.ja.mainDefinitionsInSection))
+  assert.match(html, new RegExp(DEFAULT_UI_TEXT.ja.mainTheoremsAndClaimsInSection))
 })

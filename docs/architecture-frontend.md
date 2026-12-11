@@ -1,171 +1,171 @@
-# フロントエンドアーキテクチャ
+# Frontend architecture
 
-## 概要
+## Overview
 
-フロントエンドは **Feature Sliced Design (FSD)** をカスタマイズしたアーキテクチャを採用する。
-Web（React）と Mobile（bare React Native）を、共通パッケージ（`_shared`）で共通化しながら開発する。
+The frontend adopts an architecture that customizes **Feature Sliced Design (FSD)**.
+Web (React) and Mobile (bare React Native) are developed while sharing code through a common package (`_shared`).
 
-採用言語・フレームワークは [言語選択](./language-selection.md) に従う。
+The languages and frameworks follow [Language selection](./language-selection.md).
 
-## FSD レイヤー
+## FSD layers
 
-### レイヤー階層
+### Layer hierarchy
 
 ```
-app → pages → widgets → features → shared → frontend-shared (共通パッケージ)
+app → pages → widgets → features → shared → frontend-shared (common package)
 ```
 
-上位レイヤーは下位レイヤーに依存できるが、逆は禁止。
+Upper layers may depend on lower layers; the reverse is forbidden.
 
-### セグメント構成
+### Segment structure
 
-各スライス（pages, widgets, features）は **model / fetch / ui** の3セグメント ＋ `index` で構成する。これは FSD の改良版であり、本懐は **2種の複雑性を分離し、その相互依存を `model` を介してのみ許す** ことにある。
+Each slice (pages, widgets, features) consists of three segments, **model / fetch / ui**, plus `index`. This is an improved version of FSD, and its essence is to **separate two kinds of complexity and allow their mutual dependency only through `model`**.
 
-| セグメント | 引き受ける複雑性 |
+| Segment | Complexity it takes on |
 |---|---|
-| `ui/` | 画面要素のレンダーと、ユーザーアクションのハンドルに伴う複雑性 |
-| `fetch/` | 外界プロトコルへのアクセス（プロセス境界を跨ぐ）に伴う複雑性 |
-| `model/` | 上記2つの間の契約。どちらの複雑性にも依存しない |
+| `ui/` | Complexity of rendering screen elements and handling user actions |
+| `fetch/` | Complexity of accessing outside-world protocols (crossing a process boundary) |
+| `model/` | The contract between the two above. Depends on neither kind of complexity |
 
 ```
-<slice-name>/        # 主に page（「実装方針」を参照）
-├── model/     # PageDomainModel（表示物 + 許容 Action）と validation
-├── fetch/     # 外界アクセス hooks。PageDomainModel を返す
-├── ui/        # PageDomainModel を Props で受け取る React コンポーネント
-└── index.tsx  # router option → fetch → ui を繋ぐだけのグルーコード
+<slice-name>/        # Mainly a page (see "Implementation policy")
+├── model/     # PageDomainModel (what is displayed + allowed Actions) and validation
+├── fetch/     # Outside-world access hooks. Return the PageDomainModel
+├── ui/        # React components that receive the PageDomainModel as Props
+└── index.tsx  # Glue code that only connects router option → fetch → ui
 ```
 
-#### 依存ルール
+#### Dependency rule
 
 ```
 fetch → model ← ui
 ```
 
-`fetch` と `ui` は **`model` にのみ依存** し、**互いには一切依存しない**（直接 import しない）。これにより `ui`（画面の複雑性）と `fetch`（外界の複雑性）が独立して育てられ、`ui` は外界を知らないままでいられる。
+`fetch` and `ui` **depend only on `model`**, and **do not depend on each other at all** (they do not import each other directly). This lets `ui` (screen complexity) and `fetch` (outside-world complexity) grow independently, and lets `ui` remain unaware of the outside world.
 
 #### model/
 
-`model/` を「Props 型を置く場所」とは説明しない。「Props」は React 固有の用語である上に粒度が粗く、結局何を書くべきかが決まらないからだ。`model/` は次の2つを定義する場所であり、そのうち `ui` に渡る部分が結果的に Props になる。
+We do not describe `model/` as "the place to put Props types". "Props" is a React-specific term and is too coarse-grained, so in the end it does not determine what should be written. `model/` is the place that defines the following two things, and the part of them that is passed to `ui` ends up being the Props.
 
-**1. PageDomainModel** — `domain-model/entities` だけに依存する ts type。ページが扱う情報を、表示物と操作の両面から「ドメインの言葉」で宣言する。
+**1. PageDomainModel** — a ts type that depends only on `domain-model/entities`. It declares the information a page handles, in "the language of the domain", from both sides: what is displayed and what can be done.
 
-*このページが何を表示するか:*
+*What this page displays:*
 
-- **単品の entity** は、ロード中・失敗・不在（`null`）まで型で表す。「まだ無いかもしれない」を呼び出し側に強制したいので、生の `Company` ではなく `Loadable<Company | null>` のような形で持つ。
-- **entity の集合** は、どんなスコープの集合なのかが分かる形で持つ（例:「この会社に所属するメンバー」）。
-- **entity 同士の入れ子** は、フラットに潰さず型として表す。
+- **A single entity** is represented in the type including loading, failure, and absence (`null`). Because we want to force the caller to handle "it may not exist yet", we hold it not as a raw `Company` but in a shape like `Loadable<Company | null>`.
+- **A set of entities** is held in a form that makes clear what scope the set has (e.g. "the members belonging to this company").
+- **Nesting between entities** is represented as a type, not flattened.
 
-*このページでユーザーに許す操作は何か:*
+*What operations this page allows the user:*
 
-- 「どの entity への何の操作か」が名前だけで分かるハンドラとして列挙する。目安は `on{操作}{Entity}{要素}{動作}`（例: `onRemoveMemberButtonClick`）。
-- 載せるのは **外界に影響する操作だけ**。ダイアログの開閉やアコーディオンの展開のように画面内で完結する操作は `model` に出さず、`ui` が自分で抱える（線引きは後述の Storybook 基準による）。
+- List them as handlers whose names alone tell "which operation on which entity". The guideline is `on{Operation}{Entity}{Element}{Action}` (e.g. `onRemoveMemberButtonClick`).
+- Include **only operations that affect the outside world**. Operations that are complete within the screen, such as opening/closing a dialog or expanding an accordion, are not exposed in `model`; `ui` keeps them itself (the line is drawn by the Storybook criterion described below).
 
 ```typescript
 // pages/company-detail/model/page-domain-model.ts
 import type { Company, User, Role } from 'domain-model/entities'
 
-// 入れ子は型として明示する（「メンバー = User に Role がぶら下がる」を潰さない）
+// Make nesting explicit as a type (do not flatten "member = User with a Role attached")
 type CompanyMember = {
   user: User
   role: Role
 }
 
 export type CompanyDetailPageDomainModel = {
-  // 表示物
-  company: Loadable<Company | null>     // 不在(null)・ロード中・失敗を型で強制する
-  members: Loadable<CompanyMember[]>    // 「この会社に所属するメンバー」というスコープ
+  // What is displayed
+  company: Loadable<Company | null>     // Force absence (null), loading, and failure through the type
+  members: Loadable<CompanyMember[]>    // Scope: "the members belonging to this company"
 
-  // 許容する操作（外界に影響するものだけ）
+  // Allowed operations (only those that affect the outside world)
   onRenameCompanySubmit: (input: { name: string }) => void
   onRemoveMemberButtonClick: (memberId: User['id']) => void
 }
 ```
 
-`CompanyMember` のような入れ子が複数ページで再登場するなら、`pages/_shared/model/` に切り出して 1 箇所で定義する（例: 会社一覧ページと会社詳細ページが同じ「会社＋所属メンバー」を表示する場合）。
+If a nesting like `CompanyMember` reappears on multiple pages, extract it into `pages/_shared/model/` and define it in one place (e.g. when the company list page and the company detail page display the same "company + its members").
 
-**2. validation** — フォーム入力などの検証ルールを zod で書く。これは `ui`（入力）と `fetch`（送信）の間のプロトコルにすぎないので、`domain-model/entities` を参照する必要はない。たとえば「会社名は 1〜50 文字」といった、その画面固有の入力規則をここに置く。
+**2. validation** — validation rules for form input and the like, written in zod. This is merely a protocol between `ui` (input) and `fetch` (submission), so it does not need to reference `domain-model/entities`. For example, input rules specific to that screen, such as "the company name is 1 to 50 characters", go here.
 
 #### ui/
 
-- **Props として `PageDomainModel` を受け取り**、React コンポーネントでそれを実現する。
-- `fetch` との責務分担（state や処理をどちらに置くか）は、**「`ui` レイヤが Storybook プロセス上で mocking 無しに完結して動作する」ことだけ** を判定基準とする。これさえ満たせば、state・処理をどちらに置いてもよい。
+- **Receives the `PageDomainModel` as Props** and realizes it with React components.
+- For the division of responsibility with `fetch` (where to put state and processing), **the only criterion is "the `ui` layer works self-contained in the Storybook process without mocking"**. As long as this is satisfied, state and processing may go in either.
 
 #### fetch/
 
-- **外界にアクセスしてデータを集め、`PageDomainModel` を Props オブジェクトとして返す hooks**。
-- `ui` との責務分担は上記のとおり。ただし **外界アクセス（プロセス境界を跨ぐ処理）は絶対に `fetch` に置く**。
-- 外界アクセスで生じたエラーの受け取りと `PageDomainModel` への反映（エラー state 化）もここで担う。`ui` はそれを表示するだけ、`index` は素通しするだけ（[エラーハンドリング戦略](./error-handling-strategy.md)）。
+- **Hooks that access the outside world to gather data and return the `PageDomainModel` as a Props object.**
+- The division of responsibility with `ui` is as described above. However, **outside-world access (processing that crosses a process boundary) always goes in `fetch`**.
+- It is also responsible for receiving errors that occur in outside-world access and reflecting them in the `PageDomainModel` (turning them into error state). `ui` only displays it, and `index` only passes it through ([Error handling strategy](./error-handling-strategy.md)).
 
 #### index.ts
 
-- **純粋なグルーコード**。router からの option を hooks の引数としてそのまま渡し、返ってきた props をそのまま `ui` コンポーネントに渡して return するだけ。
-- **エラーハンドル等の処理を一切入れてはならない。**
+- **Pure glue code.** It only passes the option from the router as-is as the hooks' arguments, passes the returned props as-is to the `ui` component, and returns it.
+- **It must contain no processing at all, such as error handling.**
 
-## 実装方針
+## Implementation policy
 
-- **デフォルトは `pages/` に実装する**
-  - 新規機能はまず `pages/` 内に閉じた形で実装する
-  - 再利用が確認されるまで `widgets/` / `features/` への抽出は行わない
-- **「理解しやすさ」を「読みやすさ」に優先する**
-  - 不要な抽象化・早すぎる共通化は禁止（[プログラミング哲学](./programming-philosophy.md)）
-  - ドメインモデルに即した命名を使用する
+- **Implement in `pages/` by default**
+  - New features are first implemented in a form closed within `pages/`
+  - Do not extract into `widgets/` / `features/` until reuse has been confirmed
+- **Prioritize "ease of understanding" over "readability"**
+  - Unnecessary abstraction and premature sharing are forbidden ([Programming philosophy](./programming-philosophy.md))
+  - Use naming that follows the domain model
 
-## Web / Mobile の共通化
+## Sharing between Web and Mobile
 
 ```
 frontend/
-├── _shared/   # Web/Mobile 共通パッケージ
+├── _shared/   # Common package for Web/Mobile
 │   └── fetch/
-│       ├── backend-api-crud/_gen/    # CRUD API クライアント（generator 出力・手編集禁止）
-│       ├── backend-api-stream/_gen/  # Stream API クライアント（generator 出力・手編集禁止）
-│       └── auth/                     # 認証 hooks
+│       ├── backend-api-crud/_gen/    # CRUD API client (generator output, no hand edits)
+│       ├── backend-api-stream/_gen/  # Stream API client (generator output, no hand edits)
+│       └── auth/                     # Authentication hooks
 ├── web/
 └── mobile/
 ```
 
-- API クライアントは domain-model の API Contract から `codegen/` の generator で自動生成し、`_shared` の `_gen/` 配下に置く（手では編集しない。[コード生成](./architecture-overview.md) を参照）。
-- 認証等のプラットフォーム非依存ロジックも `_shared` で共通化する。
+- API clients are auto-generated from the domain-model's API Contract by the generators in `codegen/` and placed under `_gen/` in `_shared` (not edited by hand; see [code generation](./architecture-overview.md)).
+- Platform-independent logic such as authentication is also shared in `_shared`.
 
-## Web アプリケーション
+## Web application
 
-### 技術スタック
+### Tech stack
 
 - React + Vite
-- TanStack Router（型安全ルーティング）
-- TanStack Query（データフェッチ・キャッシュ）
+- TanStack Router (type-safe routing)
+- TanStack Query (data fetching and caching)
 - Tailwind CSS + shadcn/ui
-- Storybook（UI カタログ）
+- Storybook (UI catalog)
 
-### ルーティング
+### Routing
 
-- ファイルベースルーティング
-- 認証要否でレイアウトを分岐し、認証状態に応じて自動リダイレクトする
+- File-based routing
+- Layouts branch on whether authentication is required, with automatic redirects depending on authentication state
 
-## Mobile アプリケーション
+## Mobile application
 
-### 技術スタック
+### Tech stack
 
-- bare React Native（Expo / EAS は使用しない）
+- bare React Native (Expo / EAS are not used)
 - React Navigation
-- StyleSheet（React Native 標準）
-- Storybook（UI カタログ）
+- StyleSheet (React Native standard)
+- Storybook (UI catalog)
 
-### ビルド・配布
+### Build and distribution
 
-- 署名済み native build は React Native CLI / Xcode / Gradle ベースで構成する
-- ディープリンクは custom URL scheme を iOS / Android の native manifest に登録する
+- Signed native builds are set up on the basis of React Native CLI / Xcode / Gradle
+- Deep links register a custom URL scheme in the iOS / Android native manifest
 
-## コンポーネント設計
+## Component design
 
-### 原則
+### Principles
 
-1. **ドメインモデルに即した命名**: UI コンポーネント名は Entity や操作を反映する
-2. **表示物と許容 Action は `model/`（PageDomainModel）に集約**: `ui` の Props はそこから導く
-3. **データ取得はスライスレベルで行い、子コンポーネントには props で渡す**
-4. **共有 UI は Storybook でカタログ化する**
+1. **Naming that follows the domain model**: UI component names reflect Entities and operations
+2. **What is displayed and the allowed Actions are gathered in `model/` (PageDomainModel)**: `ui`'s Props are derived from it
+3. **Data is fetched at the slice level and passed to child components as props**
+4. **Shared UI is cataloged in Storybook**
 
-### 状態管理
+### State management
 
-- **サーバー状態**: TanStack Query で管理（キャッシュ・再取得・楽観的更新）
-- **認証状態**: 認証プロバイダ + React Context
-- **ローカル UI 状態**: React useState / useReducer
+- **Server state**: Managed with TanStack Query (caching, refetching, optimistic updates)
+- **Authentication state**: Authentication provider + React Context
+- **Local UI state**: React useState / useReducer

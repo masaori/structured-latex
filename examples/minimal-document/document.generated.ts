@@ -1,11 +1,11 @@
-// 自動生成ファイル — 直接編集しない。
-// 生成元: content/ notes/ のファイル一覧
-// 再生成: node <system>/codegen/structured-text-index/cli.ts --project <このディレクトリ>
+// Generated file — do not edit by hand.
+// Generated from: the file lists of content/ and notes/
+// Regenerate: node <system>/codegen/structured-text-index/cli.ts --project <this directory>
 //
-// 文書全体を 1 本のタプル型へ連結し、**ファイルを跨いだ一意性**をコンパイル時に主張する。
-// 1 ファイル内の重複は defineBlocks / defineNotes の型引数が落とすが、ファイル間の重複は
-// 両方を同時に見るこのモジュールでしか判定できない。実行時には誰も import しない
-// （型検査の対象に入れるためだけに存在する）。
+// Concatenates the whole document into one tuple type and asserts **uniqueness across files** at compile time.
+// Duplicates within one file are rejected by the type arguments of defineBlocks / defineNotes, but duplicates
+// across files can be detected only by this module, which sees both at once. Nothing imports it at runtime
+// (it exists only to be included in type checking).
 
 import type {
   Assert,
@@ -23,13 +23,13 @@ import blocks_001_main from './content/001_main.ts'
 import notes_001_main from './notes/001_main.ts'
 
 
-/** 文書順（キー昇順 × 配列順）に連結した全ブロック。 */
+/** All blocks, concatenated in document order (ascending key × array order). */
 export type AllBlocks = [
   ...typeof blocks_000_introduction,
   ...typeof blocks_001_main,
 ]
 
-/** 全ノート。 */
+/** All notes. */
 export type AllNotes = [
   ...typeof notes_001_main,
 ]
@@ -39,30 +39,30 @@ type AllNoteIds = NoteIdsOf<AllNotes>
 type AllLabels = LabelsOf<AllBlocks>
 
 /**
- * 型が壊れていないことの確認（ここが落ちたら生成物かスキーマの不整合）。
- * Assert<T extends true> の制約で包む。制約なしの "A extends B ? true : never" だと
- * 条件が偽でも「never という別名が定義されるだけ」でエラーにならない。
+ * Checks that the types are not broken (if this fails, the generated files and the schema are inconsistent).
+ * Wrapped in the constraint Assert<T extends true>. An unconstrained "A extends B ? true : never"
+ * would not error even when the condition is false; it would "just define an alias for never".
  */
 export type _BlocksAreBlocks = Assert<AllBlocks extends readonly Block<Label>[] ? true : never>
 export type _NotesAreNotes = Assert<AllNotes extends readonly Note<Label>[] ? true : never>
 
-/** content が空でないこと（I3。空なら「0 件で検証通過」という無意味な状態になる）。 */
+/** content is not empty (I3; if empty, validation would "pass with 0 items", which is meaningless). */
 export type _ContentIsNotEmpty = Assert<AllBlocks extends readonly [] ? never : true>
 
-/** ブロック id・ノート id・ラベルは文書全体で一意（I1）。重複するとその値が型エラーに出る。 */
+/** Block ids, note ids, and labels are unique across the whole document (I1). A duplicate shows its value in the type error. */
 export type _UniqueBlockIds = AssertNoDuplicate<FindDuplicate<AllBlockIds>>
 export type _UniqueNoteIds = AssertNoDuplicate<FindDuplicate<AllNoteIds>>
 export type _UniqueLabels = AssertNoDuplicate<FindDuplicate<AllLabels>>
 
-/** ノート id はブロック id とも衝突しない（アンカーが一意に決まらなくなるため）。 */
+/** Note ids do not collide with block ids either (otherwise anchors would not be uniquely determined). */
 export type _NoIdCollision = AssertNoDuplicate<FindDuplicate<[...AllBlockIds, ...AllNoteIds]>>
 
-/** labels.generated.ts と content の実状が一致すること（両方向）。 */
+/** labels.generated.ts matches what content actually contains (both directions). */
 export type _NoStaleGeneratedLabel = AssertNoDuplicate<Exclude<Label, AllLabels[number]>>
 export type _NoMissingGeneratedLabel = AssertNoDuplicate<Exclude<AllLabels[number], Label>>
 
-/** 翻訳ロケール用のラベル型は原文のラベルを必ず含む。 */
+/** The label type for translation locales always includes the source-text labels. */
 export type _AnyLocaleLabelIncludesLabel = Assert<Label extends AnyLocaleLabel ? true : never>
 
-/** 翻訳限定のラベルは原文のラベルと交わらない（交わればどちらの版のものか決まらない）。 */
+/** Translation-only labels do not intersect the source-text labels (if they did, it would be undetermined which version a label belongs to). */
 export type _TranslationOnlyLabelIsDisjoint = AssertNoDuplicate<Extract<TranslationOnlyLabel, Label>>

@@ -1,284 +1,284 @@
-# 部分アップロードとリアルタイム更新の「更新の単位」
+# The "unit of update" for partial uploads and real-time updates
 
-M1「ドメインモデルの確定」の設計判断のうち、**「構造化テキストを部分的にアップロードして
-リアルタイム更新するとき、更新の単位は何か」** を一次情報に基づいて確定する。
+Among the design decisions of M1 "settling the domain model", this note settles, based on primary sources,
+**"when structured text is partially uploaded and updated in real time, what is the unit of update"**.
 
-要件の出典: `structured-latex-renderer/README.md`（L22–23「構造化テキストを部分的に
-アップロードして画面を更新できる。論文をリアルタイムに更新しながら、同じサイトを複数人が
-同時に見る使い方を想定する」）。
+Source of the requirement: `structured-latex-renderer/README.md` (L22–23: "Structured text can be partially
+uploaded to update the screen. The intended use is for multiple people to view the same site
+at the same time while the paper is updated in real time").
 
-## 0. 結論（先に述べる）
+## 0. Conclusion (stated first)
 
-- **アップロード（コマンド）の単位 = ソースファイル1つ分のブロック列**（`defineBlocks` が
-  定義する `ConvertedBlock[]`。path で同一性を持つ `SourceFile`）。ブロック1件ではなく、
-  文書全体でもない。
-- **整合性・配信の単位 = 文書全体のスナップショット**。集約（aggregate）は文書全体であり、
-  1回のアップロードは集約に対する1コマンド。合成後の文書全体で不変条件を検査してから
-  1つの新リビジョンとして確定し、確定済みスナップショットだけを閲覧者へ配る。
-- アップロードされた構造化テキストを保持するものは **repository**（gateway ではない）。
-- 配信は **無効化通知（新リビジョン番号）を SSE で送り、閲覧者は文書全体を再取得**する。
-  差分は送らない。
-- 収束保証のため **文書全体に対する単調増加リビジョン（revision）を導入する**。
+- **The unit of upload (command) = the block sequence of one source file** (the `ConvertedBlock[]` defined by
+  `defineBlocks`; a `SourceFile` whose identity is its path). Not a single block,
+  and not the whole document.
+- **The unit of consistency and delivery = a snapshot of the whole document**. The aggregate is the whole document,
+  and one upload is one command on the aggregate. Invariants are checked on the whole composed document, then
+  it is committed as one new revision, and only committed snapshots are delivered to viewers.
+- What holds the uploaded structured text is a **repository** (not a gateway).
+- Delivery **sends an invalidation notice (the new revision number) over SSE, and viewers refetch the whole document**.
+  Diffs are not sent.
+- To guarantee convergence, **a monotonically increasing revision over the whole document is introduced**.
 
-## 1. 候補の比較
+## 1. Comparison of candidates
 
-一次情報から導かれる更新の単位の候補は次の3つ。
+The candidates for the unit of update derived from the primary sources are the following three.
 
-- **(A) ブロック1件** — 単一の `ConvertedBlock`。
-- **(B) ソースファイル1つ分のブロック列** — `defineBlocks` が受け取る `ConvertedBlock[]`
-  （`exact-solution-of-2d-ising-model/structured-latex/schema.ts` の `defineBlocks`：
-  「1ファイル分のブロック列を定義する。配列の並びが文書順の正準表現」）。
-- **(C) 文書全体** — 全ファイルのブロック列 ＋ 全ノート。
+- **(A) A single block**: a single `ConvertedBlock`.
+- **(B) The block sequence of one source file**: the `ConvertedBlock[]` received by `defineBlocks`
+  (`defineBlocks` in `exact-solution-of-2d-ising-model/structured-latex/schema.ts`:
+  "Defines the block sequence of one file. The order of the array is the canonical representation of document order").
+- **(C) The whole document**: the block sequences of all files + all notes.
 
-| 比較軸 | (A) ブロック1件 | (B) ファイル1つ分 | (C) 文書全体 |
+| Axis | (A) A single block | (B) One file | (C) The whole document |
 |---|---|---|---|
-| **(a) 文書順の正準表現との整合**<br>（先行実装は「ファイル名昇順 × ファイル内配列順」を文書順とする：`schema.ts` の `defineBlocks` 注、`tools/generate-index.ts:181`「文書順（ファイル名昇順 × 配列順）に連結した全ブロック」） | ブロック単体は所属ファイルも順序も持たない。挿入位置・所属を別メタで与えないと文書のどこに入るか表せない → 正準表現の外に順序情報が漏れる | ファイルが順序単位そのもの。ファイル名がファイル間順序、配列がファイル内順序を自己完結して表す。正準表現と一致 | 順序は完全保持。ただし「部分」アップロードではない |
-| **(b) ラベル一意性・相互参照の解決**（文書全体にかかる不変条件。`labels.generated.ts` が「実在ラベルのユニオン」を与え `ref` はこれしか指せない。`document.generated.ts`「ファイルを跨いだ一意性は両方を同時に見るこのモジュールでしかできない」） | 送ったブロックのラベルが他ファイルと衝突しないか・`ref` 先が実在するかは文書全体を見ないと不可。検査境界とアップロード境界がずれる | 同上（ファイル跨ぎ一意性はファイル単体では保てない）。ただしアップロード境界＝順序単位境界が一致し、合成→全体検査が素直 | 全体が一度に揃うので検査は自明。だが部分更新の要件を満たさない |
-| **(c) 削除・並べ替え・ファイル分割変更の表現** | 削除は可。並べ替え・分割は順序/所属メタが別途必要で表現が増える | ファイル集合への upsert / delete で自然に表現（追加=新 path、削除=path 削除、リネーム=順序変更、分割=1→2 ファイル）。旧Webビューアも `*.ts` をファイル名順に読み、ファイルを順序単位にしていた（現在は git 履歴のみ） | 毎回全差し替えなので何でも表せるが「部分」ではない |
-| **(d) 同時閲覧中の一貫性（中途半端を見せない）** | ブロック単位で反映すると、ラベル衝突・未解決参照が一時的に生じた壊れた文書を配信し得る | ファイル単位でも同じ危険はあるが、後述のとおり配信は常に「全体検査を通ったスナップショット」に限るため回避可能 | 全差し替え自体は一貫。ただし帯域と再送コストが大きく、複数閲覧者・部分更新の趣旨に反する |
+| **(a) Consistency with the canonical representation of document order**<br>(the predecessor implementation defines document order as "ascending file name × array order within a file": the comment on `defineBlocks` in `schema.ts`, and `tools/generate-index.ts:181` "all blocks concatenated in document order (ascending file name × array order)") | A block alone has neither a file it belongs to nor an order. Unless the insertion position and membership are given by separate metadata, it cannot express where in the document it goes → order information leaks outside the canonical representation | The file is itself the unit of order. The file name expresses the order between files and the array the order within the file, self-contained. Matches the canonical representation | Order is fully preserved. But it is not a "partial" upload |
+| **(b) Label uniqueness and cross-reference resolution** (invariants over the whole document. `labels.generated.ts` gives "the union of existing labels", and `ref` can point only to these. `document.generated.ts`: "uniqueness across files can only be done in this module, which sees both at the same time") | Whether the labels of the sent block collide with other files, and whether the `ref` targets exist, cannot be determined without looking at the whole document. The check boundary and the upload boundary diverge | Same as above (uniqueness across files cannot be preserved by a single file). However, the upload boundary = the boundary of the unit of order, so composing → checking the whole is straightforward | Everything is available at once, so checking is trivial. But it does not satisfy the requirement of partial updates |
+| **(c) Expressing deletion, reordering, and changes in how files are split** | Deletion is possible. Reordering and splitting require separate order / membership metadata, increasing the means of expression | Expressed naturally by upsert / delete on the set of files (add = new path, delete = delete path, rename = change of order, split = 1 → 2 files). The old Web viewer also read `*.ts` in file name order, making the file the unit of order (now only in git history) | Everything can be expressed because everything is replaced every time, but it is not "partial" |
+| **(d) Consistency during simultaneous viewing (never showing a half-done state)** | Reflecting per block can deliver a broken document in which label collisions or unresolved references temporarily exist | The same risk exists per file, but as described below, delivery is always limited to "snapshots that passed the whole-document check", so it can be avoided | Full replacement itself is consistent. However, the bandwidth and resend cost are large, contrary to the intent of multiple viewers and partial updates |
 
-## 2. 結論と根拠
+## 2. Conclusion and grounds
 
-**アップロードの単位はソースファイル1つ分のブロック列（B）**、**整合性・配信の単位は
-文書全体のスナップショット（C）** とする。ブロック1件（A）は採らない。
+**The unit of upload is the block sequence of one source file (B)**, and **the unit of consistency and delivery is
+a snapshot of the whole document (C)**. A single block (A) is not adopted.
 
-根拠:
+Grounds:
 
-1. **順序が自己完結する（軸 a）**。文書順は「ファイル名昇順 × 配列順」で決まる
-   （`generate-index.ts:181`、`schema.ts` の `defineBlocks` 注）。ファイルは順序単位そのものなので、
-   ファイル単位アップロードは順序を追加メタなしで表せる。ブロック1件は所属ファイルも順序も
-   持たず、挿入位置メタを外付けする必要が生じ、選択肢を増やす
-   （`docs/programming-philosophy.md` のエントロピー最小化に反する）。
-2. **不変条件はどの粒度でも文書全体でしか保てない（軸 b）**。ラベル・id の一意性と参照解決は
-   ファイル跨ぎの性質であり、`document.generated.ts` が「両方を同時に見るモジュールでしか
-   判定できない」と明記する。したがって確定は必ず文書全体トランザクション。ならば
-   アップロード境界を順序単位（ファイル）に合わせるのが最も素直で、合成→全体検査→確定が
-   一直線になる。
-3. **削除・並べ替え・分割を単純な代数で表せる（軸 c）**。ファイル集合への upsert / delete だけで
-   全操作を表現でき、旧Webビューアのファイル読込・順序モデルとも連続する。
+1. **Order is self-contained (axis a)**. Document order is determined by "ascending file name × array order"
+   (`generate-index.ts:181`, the comment on `defineBlocks` in `schema.ts`). The file is itself the unit of order, so
+   a per-file upload can express order without additional metadata. A single block has neither a file it belongs to nor
+   an order, so insertion position metadata would have to be attached externally, increasing the options
+   (contrary to entropy minimization in `docs/programming-philosophy.md`).
+2. **At any granularity, invariants can only be preserved over the whole document (axis b)**. Uniqueness of labels and ids and reference resolution are
+   properties that span files, and `document.generated.ts` states explicitly that they "can only be judged in a module
+   that sees both at the same time". Therefore committing is always a whole-document transaction. Given that,
+   aligning the upload boundary with the unit of order (the file) is the most straightforward, and compose → check the whole → commit
+   becomes a straight line.
+3. **Deletion, reordering, and splitting can be expressed in a simple algebra (axis c)**. All operations can be expressed with
+   only upsert / delete on the set of files, which is also continuous with the file loading and order model of the old Web viewer.
 
-## 3. DDD 語彙での位置づけ
+## 3. Position in DDD terms
 
-### entity / 値オブジェクト / 集約境界
+### Entity / value object / aggregate boundary
 
-- **`SourceFile`（ソースファイル1つ分）は entity**。同一性キーは path。中身の `ConvertedBlock[]` が
-  差し替わっても「同じファイル」であり続ける（同一性とライフサイクルを持つ）。
-- **`Document`（文書全体）が集約ルート（aggregate root）**。集約の境界は
-  **文書全体 = 全 `SourceFile` ＋ 全 `Note`**。個々の `ConvertedBlock` / `Note` は集約の
-  内部構成要素であり、集約の外から単独で参照・更新される単位にはしない。
-- ファイル単体を集約にしてはならない。下記の不変条件がファイル跨ぎだから、集約境界を
-  ファイルに縮めると不変条件を集約内で閉じられなくなる。
+- **`SourceFile` (one source file) is an entity**. Its identity key is the path. Even if its contents `ConvertedBlock[]`
+  are replaced, it remains "the same file" (it has identity and a lifecycle).
+- **`Document` (the whole document) is the aggregate root**. The aggregate boundary is
+  **the whole document = all `SourceFile`s + all `Note`s**. Individual `ConvertedBlock`s / `Note`s are
+  internal components of the aggregate and are not units referenced or updated on their own from outside the aggregate.
+- A single file must not be made an aggregate. The invariants below span files, so shrinking the aggregate boundary to
+  a file would make it impossible to close the invariants within the aggregate.
 
-### 不変条件（invariant）
+### Invariants
 
-文書全体（集約）に対して成り立つべき条件。いずれも一次情報に対応する:
+Conditions that must hold for the whole document (the aggregate). Each corresponds to a primary source:
 
-1. **ラベルの大域一意性**（`document.generated.ts`「ファイルを跨いだ一意性を主張」）。
-2. **ブロック id / ノート id の大域一意性**（同上）。
-3. **相互参照の解決可能性**：全 `ref.target` と `note.targets` が実在ラベルへ解決する
-   （`labels.generated.ts` は実在ラベルのユニオン、`ref` はそれ以外を指せない。
-   ノート解決は当時 `realtime-web-preview/domain-model/src/block.ts` の
-   `buildLabelIndex`/`placeNotes`：未解決は `orphans` として捨てず可視化。
-   その後この解決はシステムへ吸収され、現在は
-   `domain-model/resolved/resolve.ts` の `resolveTolerantly` が `orphanNotes` として返す）。
-4. **文書順の全順序が一意に定まる**（ファイル名昇順 × 配列順）。
+1. **Global uniqueness of labels** (`document.generated.ts`: "asserts uniqueness across files").
+2. **Global uniqueness of block ids / note ids** (same as above).
+3. **Resolvability of cross-references**: every `ref.target` and `note.targets` resolves to an existing label
+   (`labels.generated.ts` is the union of existing labels, and `ref` cannot point to anything else.
+   Note resolution was at the time `buildLabelIndex`/`placeNotes` in
+   `realtime-web-preview/domain-model/src/block.ts`: unresolved notes are not discarded but made visible as `orphans`.
+   This resolution was later absorbed into the system, and now
+   `resolveTolerantly` in `domain-model/resolved/resolve.ts` returns them as `orphanNotes`).
+4. **The total order of document order is uniquely determined** (ascending file name × array order).
 
-### トランザクション境界
+### Transaction boundary
 
-**トランザクション境界 = 集約 = 文書全体**。1ファイルのアップロードは集約への1コマンド。
-処理は「①アップロードされたファイルを既存ファイル集合へ合成 → ②合成後の文書全体で不変条件
-1–4を検査 → ③通れば新リビジョンとして atomically 確定、④落ちればアップロード全体を拒否し
-部分適用しない」。④により、ラベル衝突や未解決参照が残る中途半端な文書は決して確定・配信
-されない（軸 d を保証）。
+**Transaction boundary = aggregate = whole document**. Uploading one file is one command on the aggregate.
+Processing is "(1) compose the uploaded file into the existing set of files → (2) check invariants
+1–4 on the whole composed document → (3) if they pass, commit atomically as a new revision; (4) if they fail, reject the whole upload and
+do not partially apply it". By (4), a half-done document with remaining label collisions or unresolved references is never committed or delivered
+(guaranteeing axis d).
 
-### repository か gateway か
+### Repository or gateway
 
-`docs/architecture-backend.md` の判定基準は **「自 domain が所有する entity の CRUD（+pub/sub）か
-（→ repository）、それ以外の外部 domain へのアクセスか（→ gateway）」** であり、同ファイルは
-**「永続化の有無で repository か gateway かを分けてはならない」「in-memory の read model でも
-自 domain の entity を CRUD/pub-sub するなら repository」** と明記する。
+The criterion in `docs/architecture-backend.md` is **"whether it is CRUD (+pub/sub) of an entity owned by the domain itself
+(→ repository) or access to some other external domain (→ gateway)"**, and the same file
+states explicitly that **"repository vs. gateway must not be decided by whether there is persistence" and "even an in-memory read model
+is a repository if it does CRUD/pub-sub on the domain's own entities"**.
 
-- アップロードされた構造化テキストを保持するものは、**この domain が所有する
-  `Document`/`SourceFile` entity を create/update/delete し、変更を pub/sub して閲覧者へ配る**。
-  これは「自 domain の entity の CRUD + pub/sub」そのもの → **repository**。
-- backing store が in-memory でも repository の分類は変わらない（判定は永続化の有無に依らない）。
-  永続化先（in-memory / Cloud SQL / Redis 等）の選択は `codegen/config/storage.ts` の storage 設定の
-  別問題であり（`docs/architecture-overview.md` §storage 設定）、repository/gateway の判定を動かさない。
+- What holds the uploaded structured text **creates/updates/deletes the `Document`/`SourceFile` entities
+  owned by this domain, and pub/subs the changes to deliver them to viewers**.
+  This is exactly "CRUD + pub/sub of the domain's own entities" → **repository**.
+- Even if the backing store is in-memory, the classification as a repository does not change (the decision does not depend on persistence).
+  The choice of persistence target (in-memory / Cloud SQL / Redis, etc.) is a separate question of the storage settings in `codegen/config/storage.ts`
+  (`docs/architecture-overview.md` §storage settings), and does not move the repository/gateway decision.
 
-> **旧Webビューア（執筆当時 `realtime-web-preview/`、現在は廃止）との決定的な差**：
-> あちらは入力ソース（FS 上の read-only な `.ts`）を
-> **読むだけ**なので所有 entity が無く、`BlockSourceGateway`/`SourceWatcherGateway` という
-> **gateway** で扱った（同 `docs/architecture.md` §5「所有 entity を持たず
-> 永続化しないため repository は無く、外部依存は gateway のみ」）。本プロジェクトは
-> **アップロードを受理して保持・pub/sub する**ため、構造化テキストは外部ソースではなく
-> 自 domain の所有 entity になり、**repository** が正しい。
+> **The decisive difference from the old Web viewer (`realtime-web-preview/` at the time of writing, now retired)**:
+> that viewer only **read** the input source (read-only `.ts` files on the FS),
+> so it had no owned entities and handled them with the **gateways**
+> `BlockSourceGateway`/`SourceWatcherGateway` (its `docs/architecture.md` §5: "since it has no owned entities and
+> does not persist, there is no repository, and external dependencies are gateways only"). This project
+> **accepts, holds, and pub/subs uploads**, so the structured text is not an external source but
+> an entity owned by the domain itself, and **repository** is correct.
 
-## 4. リアルタイム配信
+## 4. Real-time delivery
 
-### 現行方式は一般化できるか
+### Can the current approach be generalized?
 
-旧Webビューアの方式は **fs.watch → SSE `reload` → 全文書再フェッチ**だった:
+The approach of the old Web viewer was **fs.watch → SSE `reload` → refetch the whole document**:
 
-- `backend/src/preview/adapter/gateways/fs-source-watcher-gateway.ts` が `fs.watch` で
-  ローカル dir を監視、`entrypoint/handlers/events-handler.ts` が変更時に
-  `event: reload` を push、`frontend/.../fetch/use-document.ts` が `reload` 受信で
-  `invalidateQueries` → `GET /api/document` で**全文書を再取得**する。
+- `backend/src/preview/adapter/gateways/fs-source-watcher-gateway.ts` watches a local
+  dir with `fs.watch`, `entrypoint/handlers/events-handler.ts` pushes `event: reload` on change, and
+  `frontend/.../fetch/use-document.ts`, on receiving `reload`, calls `invalidateQueries` → **refetches the whole document**
+  with `GET /api/document`.
 
-クラウドホスティング・複数閲覧者・部分アップロードの条件下で、**変わる部分**と
-**そのまま一般化できる部分**を分ける。
+Under the conditions of cloud hosting, multiple viewers, and partial uploads, we separate **the parts that change** from
+**the parts that can be generalized as is**.
 
-- **変わる部分（変更検知の起点）**：変更の起点はローカル FS 編集ではなく
-  **アップロード API 呼び出し**になる。よって `fs.watch`（ローカル単一マシン前提）は不要になり、
-  変更 publish は **repository がアップロード確定（§3 のトランザクション確定）時に自 entity の
-  変更イベントを pub/sub する**形に置き換わる（repository の責務に pub/sub が含まれる：
-  `docs/architecture-backend.md`）。
-- **そのまま一般化できる部分（配信スタイル）**：「無効化通知を SSE で送り、閲覧者は最新の
-  文書全体を再取得する」というスタイルは一般化できる。差分計算・順序化・取りこぼし再送を
-  クライアントに持ち込まずに済み、エントロピーが最小（`docs/programming-philosophy.md`）。
-- **複数閲覧者でのスケール**：SSE の subscriber は配信インスタンスのメモリ内に載る。
-  要件（README L22–23）は「複数人が同時に**見る**」＝複数 reader・書き手は論文更新者であり、
-  **単一の配信インスタンス（＝単一 writer・in-memory repository）で満たせる**。早すぎる分割を
-  避け（`docs/programming-philosophy.md`）、初期は単一インスタンス配信を既定とする。
-  配信インスタンスを水平スケールする要件が出た時点で、**pub/sub をプロセス外の共有基盤へ
-  広げる**のが唯一の変更点（repository の pub/sub 実装＝adapter の差し替えで閉じる）。
+- **The part that changes (the origin of change detection)**: the origin of a change is not a local FS edit but
+  **a call to the upload API**. Therefore `fs.watch` (which assumes a single local machine) becomes unnecessary, and
+  publishing changes is replaced by **the repository pub/subbing change events of its own entities when an upload is committed
+  (the transaction commit of §3)** (pub/sub is included in the responsibilities of a repository:
+  `docs/architecture-backend.md`).
+- **The part that can be generalized as is (the delivery style)**: the style "send an invalidation notice over SSE, and viewers refetch the latest
+  whole document" can be generalized. It avoids bringing diff computation, ordering, and resending of missed updates
+  into the client, minimizing entropy (`docs/programming-philosophy.md`).
+- **Scaling to multiple viewers**: SSE subscribers live in the memory of the delivery instance.
+  The requirement (README L22–23) is "multiple people **view** at the same time" = multiple readers, and the writer is the person updating the paper,
+  so it **can be satisfied by a single delivery instance (= single writer, in-memory repository)**. Avoiding premature splitting
+  (`docs/programming-philosophy.md`), delivery from a single instance is the initial default.
+  When a requirement to scale delivery instances horizontally arises, the only change is **extending pub/sub to
+  a shared infrastructure outside the process** (closed within replacing the repository's pub/sub implementation = the adapter).
 
-### 配信イベントのペイロード（差分か、無効化通知か）
+### The payload of delivery events (diff or invalidation notice)
 
-**無効化通知だけを送り、差分は送らない。** ペイロードには新リビジョンだけを載せる
-（差分を載せるとクライアント状態依存の再同期ロジックが要り、収束保証が難しくなる）。
+**Only an invalidation notice is sent; diffs are not sent.** The payload carries only the new revision
+(carrying diffs would require resynchronization logic that depends on client state, making convergence hard to guarantee).
 
 ```typescript
-// domain-model/api-contract/*.ts — SSE イベント（無効化通知）
+// domain-model/api-contract/*.ts — SSE event (invalidation notice)
 export const DOCUMENT_CHANGED_EVENT = 'document-changed' as const
 
-/** ソース変更のたびに push。差分は含めず、変更後リビジョンだけを通知する。 */
+/** Pushed on every source change. Does not include a diff; notifies only the revision after the change. */
 export type DocumentChangedEvent = {
-  /** 変更後の文書リビジョン。閲覧者は自分の版と比較し、古ければ全文書を再取得する。 */
+  /** The document revision after the change. Viewers compare it with their own revision and refetch the whole document if theirs is older. */
   revision: DocumentRevision
 }
 ```
 
-## 5. 収束保証と版（revision）
+## 5. Convergence guarantee and revisions
 
-「閲覧中の全員の画面がリアルタイムに更新される」＝ 後から参加した閲覧者と既存の閲覧者が
-**同じ状態に収束する**ことを保証する。
+"Everyone's screen updates in real time while viewing" = guarantee that viewers who joined later and existing viewers
+**converge to the same state**.
 
-- 各閲覧者が見るのは常に「**あるリビジョンの文書全体スナップショット**」。新規参加者は
-  `GET /api/document` で最新リビジョンを取得し、既存閲覧者は `document-changed` 受信で
-  取り直す。両者とも「最新リビジョンの全文書」に収束する。
-- **revision は必要**。根拠:
-  1. 通知と再取得の間にさらにアップロードが起きても、`GET` 応答と SSE 通知の双方に revision を
-     載せ「自分の revision < 通知の revision なら再取得」とすれば、**単調に最新へ収束**できる
-     （版が無いと自分がどの状態を見ているか判定できない）。
-  2. revision は**文書全体（集約）に1つ**。ファイル単位ではなく、集約のトランザクション確定
-     （§3）ごとに単調増加する。集約境界＝トランザクション境界＝版の付与単位が一致する。
-- GET 応答は当時の `realtime-web-preview/domain-model/src/api-contract.ts` の `documentResponseSchema`
-  （`blocks` / `notes` / `generatedAt` / `sourceLabel`）を踏襲し、これに `revision` を加える。
-  旧ビューア専用契約はアプリとともに廃止した。公開サイトの契約は
-  `domain-model/api-contract/live-site.ts` にある。
+- What each viewer sees is always "**a snapshot of the whole document at some revision**". A new participant
+  obtains the latest revision with `GET /api/document`, and existing viewers refetch on receiving `document-changed`.
+  Both converge to "the whole document at the latest revision".
+- **A revision is required**. Grounds:
+  1. Even if another upload happens between the notice and the refetch, putting the revision in both the `GET` response and the SSE notice
+     and following "refetch if my revision < the notified revision" allows **monotonic convergence to the latest**
+     (without revisions, a viewer cannot determine which state it is looking at).
+  2. There is **one revision for the whole document (the aggregate)**. Not per file; it increases monotonically on each transaction commit
+     of the aggregate (§3). Aggregate boundary = transaction boundary = the unit to which revisions are assigned.
+- The GET response follows `documentResponseSchema` in `realtime-web-preview/domain-model/src/api-contract.ts` at the time
+  (`blocks` / `notes` / `generatedAt` / `sourceLabel`), and adds `revision` to it.
+  The contract dedicated to the old viewer was retired together with the app. The contract of the live site is in
+  `domain-model/api-contract/live-site.ts`.
 
 ```typescript
-/** 文書全体（集約）確定ごとに単調増加・一意な版識別子。 */
+/** A unique revision identifier that increases monotonically on each commit of the whole document (the aggregate). */
 export type DocumentRevision = string
 
-/** GET /api/document の成功応答（当時の realtime-web-preview の DocumentResponseBody に revision を追加）。 */
+/** Successful response of GET /api/document (adds revision to the DocumentResponseBody of realtime-web-preview at the time). */
 export type DocumentResponseBody = {
   blocks: ConvertedBlock[]
-  notes: Note[]        // 参照用ノート（文書本体ではない）
+  notes: Note[]        // notes for reference (not the document body)
   revision: DocumentRevision
   generatedAt: string
   sourceLabel: string
 }
 ```
 
-## 6. 型（api-contract 相当）
+## 6. Types (equivalent to api-contract)
 
-エラー code は `docs/error-handling-strategy.md` に従い operation ごとに網羅する
-（`internal_error` は全 operation に存在するが「実際に返るのは contract の設計漏れ」なので、
-下の明示 code で漏れを塞ぐ）。§3 の不変条件違反はすべて明示 code に落とす。
+Error codes are enumerated exhaustively per operation following `docs/error-handling-strategy.md`
+(`internal_error` exists in every operation, but "if it is actually returned, the contract has a design gap", so
+the explicit codes below close the gaps). All invariant violations of §3 are mapped to explicit codes.
 
 ```typescript
-// domain-model/api-contract/*.ts — アップロード（コマンド）契約
-// PUT    /api/source-files/{path}   ファイル1つ分のブロック列を upsert
-// DELETE /api/source-files/{path}   ファイルを削除
-// いずれも「合成後の文書全体」を検査してから確定する（部分適用しない）。
+// domain-model/api-contract/*.ts — upload (command) contract
+// PUT    /api/source-files/{path}   upsert the block sequence of one file
+// DELETE /api/source-files/{path}   delete a file
+// Both check "the whole composed document" before committing (no partial application).
 
 export type ValidationIssue = { path: string; message: string }
 
 export type UploadSourceFileError =
-  | { code: 'validation_error'; issues: ValidationIssue[] }              // ブロック形状が schema 違反
-  | { code: 'duplicate_label'; labels: string[] }                        // 不変条件1: ラベル大域一意性の破れ
-  | { code: 'duplicate_id'; ids: string[] }                              // 不変条件2: id 大域一意性の破れ
-  | { code: 'unresolved_reference'; refs: { from: string; target: string }[] } // 不変条件3: ref/targets 未解決
-  | { code: 'revision_conflict'; currentRevision: DocumentRevision }     // 楽観ロック不一致（§7）
-  | { code: 'internal_error' }                                           // 設計漏れの指標
+  | { code: 'validation_error'; issues: ValidationIssue[] }              // block shape violates the schema
+  | { code: 'duplicate_label'; labels: string[] }                        // invariant 1: global label uniqueness broken
+  | { code: 'duplicate_id'; ids: string[] }                              // invariant 2: global id uniqueness broken
+  | { code: 'unresolved_reference'; refs: { from: string; target: string }[] } // invariant 3: ref/targets unresolved
+  | { code: 'revision_conflict'; currentRevision: DocumentRevision }     // optimistic lock mismatch (§7)
+  | { code: 'internal_error' }                                           // indicator of a design gap
 
 export type DeleteSourceFileError =
-  | { code: 'source_not_found' }                                         // 対象 path が無い
-  | { code: 'unresolved_reference'; refs: { from: string; target: string }[] } // 削除で他ファイルの参照が切れる
+  | { code: 'source_not_found' }                                         // the target path does not exist
+  | { code: 'unresolved_reference'; refs: { from: string; target: string }[] } // deletion breaks references from other files
   | { code: 'revision_conflict'; currentRevision: DocumentRevision }
   | { code: 'internal_error' }
 
-/** アップロード成功応答：確定した新リビジョン（閲覧側の収束判定に使う）。 */
+/** Successful upload response: the committed new revision (used by the viewing side to judge convergence). */
 export type UploadSourceFileResult = { revision: DocumentRevision }
 ```
 
-### 状態遷移（アップロード → 確定 → 配信 → 収束）
+### State transitions (upload → commit → delivery → convergence)
 
 ```mermaid
 sequenceDiagram
-  participant W as 更新者（writer）
+  participant W as Updater (writer)
   participant H as entrypoint (handler)
   participant U as usecase
   participant R as DocumentRepository
   participant S as SSE (document-changed)
-  participant V as 閲覧者（既存 / 新規）
+  participant V as Viewer (existing / new)
 
   W->>H: PUT /api/source-files/{path} (ConvertedBlock[])
   H->>U: uploadSourceFile(path, blocks)
-  U->>R: 既存ファイル集合へ合成し文書全体を組む
-  U->>U: 不変条件1–4を全体検査
-  alt 検査 NG（ラベル衝突 / 未解決参照 / id 重複）
-    U-->>H: Result.error（UploadSourceFileError）
-    H-->>W: 4xx（部分適用しない）
-  else 検査 OK
-    U->>R: 新リビジョンとして atomically 確定
-    R-->>U: revision (単調増加)
+  U->>R: compose into the existing set of files and build the whole document
+  U->>U: check invariants 1–4 on the whole
+  alt check fails (label collision / unresolved reference / duplicate id)
+    U-->>H: Result.error (UploadSourceFileError)
+    H-->>W: 4xx (no partial application)
+  else check passes
+    U->>R: commit atomically as a new revision
+    R-->>U: revision (monotonically increasing)
     U-->>H: Result.ok({ revision })
     H-->>W: 200 { revision }
-    R->>S: 変更を publish（pub/sub）
+    R->>S: publish the change (pub/sub)
     S-->>V: event: document-changed { revision }
-    V->>H: GET /api/document（自 revision < 通知なら）
-    H-->>V: 最新リビジョンの文書全体スナップショット
+    V->>H: GET /api/document (if own revision < notified)
+    H-->>V: snapshot of the whole document at the latest revision
   end
 ```
 
-### 集約の構造
+### Structure of the aggregate
 
 ```mermaid
 graph TD
-  Doc["Document（集約ルート / 版 revision を持つ）"]
-  SF["SourceFile（entity, 同一性 = path）"]
-  Blk["ConvertedBlock（構成要素, id / labels）"]
-  Note["Note（構成要素, targets）"]
-  Doc -->|"* ファイル名昇順で順序付け"| SF
-  SF -->|"* 配列順 = ファイル内文書順"| Blk
+  Doc["Document (aggregate root / holds the revision)"]
+  SF["SourceFile (entity, identity = path)"]
+  Blk["ConvertedBlock (component, id / labels)"]
+  Note["Note (component, targets)"]
+  Doc -->|"* ordered by ascending file name"| SF
+  SF -->|"* array order = document order within the file"| Blk
   Doc -->|"*"| Note
-  Note -.->|"targets: ラベルで解決（buildLabelIndex）"| Blk
+  Note -.->|"targets: resolved by label (buildLabelIndex)"| Blk
 ```
 
-## 7. 依頼者の判断が要る点（1件）
+## 7. A point requiring the maintainer's decision (1 item)
 
-一次情報から一意に決まらず、価値判断が要るのは **複数 writer の並行更新の衝突解決を初期から
-必須にするか** の1点のみ。
+The only point that is not uniquely determined by the primary sources and requires a value judgment is **whether to make conflict resolution of concurrent updates
+by multiple writers mandatory from the start**.
 
-- README L22–23 の要件は「複数人が同時に**見る**／論文をリアルタイムに更新」であり、
-  書き手（論文更新者）が複数同時に write する要求は明示されていない。よって**単一 writer 前提**で
-  収束（§5）は満たせる。
-- 一方 §6 の型には `revision_conflict`（`PUT`/`DELETE` に「読んだ時の revision」を条件付けて
-  lost update を検出する楽観ロック、HTTP の `If-Match` 相当）を**入れてある**。
+- The requirement in README L22–23 is "multiple people **view** at the same time / the paper is updated in real time", and
+  a requirement for multiple writers (people updating the paper) to write simultaneously is not stated. Therefore, under **the single-writer assumption**,
+  convergence (§5) can be satisfied.
+- On the other hand, the types in §6 **already include** `revision_conflict` (optimistic locking that detects lost updates by conditioning `PUT`/`DELETE` on
+  "the revision at the time of reading", equivalent to HTTP `If-Match`).
 
-**推奨：型として `revision_conflict` を用意しておき、初期実装は単一 writer 前提とする**
-（並行 write の衝突マージまでは作り込まない）。根拠は早すぎる作り込みを避けること
-（`docs/programming-philosophy.md`）と、後から並行 write を要件化しても revision 比較の有効化だけで
-済み型契約を壊さないこと。複数人同時 write を M6 の要件に含めるか否かだけ、依頼者に確認したい。
+**Recommendation: provide `revision_conflict` in the types, and make the initial implementation assume a single writer**
+(do not go as far as building conflict merging for concurrent writes). The grounds are avoiding premature elaboration
+(`docs/programming-philosophy.md`), and that even if concurrent writes become a requirement later, only enabling the revision comparison
+is needed, without breaking the type contract. The only thing to confirm with the maintainer is whether simultaneous writes by multiple people are included in the requirements of M6.

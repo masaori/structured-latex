@@ -1,9 +1,9 @@
 /**
- * storage 宣言と SSOT の突合（docs/architecture-overview.md）。
+ * Reconciles storage declarations with the SSOT (docs/architecture-overview.md).
  *
- * 「明示宣言のみを正とし、既定で暗黙に埋めない。不明 entity・重複宣言・抜け漏れをすべて
- * エラーにする」という resolver の共通方針を実装する。生成の前段でここを通し、
- * 抜け漏れ・曖昧をこの段で落としてから生成へ入る。
+ * Implements the resolvers' common policy: "only explicit declarations count; nothing is implicitly filled by default;
+ * unknown entities, duplicate declarations, and omissions are all errors". This runs before generation,
+ * so that omissions and ambiguities are rejected at this stage before generation starts.
  */
 
 import type { EntityDefinition } from '@masaori/zod-to-entity-definitions'
